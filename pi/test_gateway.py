@@ -236,6 +236,13 @@ class FrogFindTest(unittest.TestCase):
                 self.assertIn(b'http://10.77.0.1/frog.gif',reply)
                 self.assertIn(b'name="q"',reply)
 
+    def test_news_picker(self):
+        self.assertIn(b'http://10.77.0.1/news.htm', g.FROG_START)
+        for addr in [g.PI, g.OLD]:
+            self.assertIn(b'news:rec.games.video.classic', self.homepage_request(addr, b'/news.htm'))
+            self.assertIn(b'href="news:comp.lang.python"',
+                          self.homepage_request(addr, b'/news.htm?group=comp.lang.python'))
+
     def test_homepage_credits(self):
         self.assertIn(b'Powered by DuckDuckGo | v2.0', g.FROG_START)
         for link, label, target in [

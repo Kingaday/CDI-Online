@@ -55,7 +55,7 @@ Use a dedicated Pi with no conflicting 10.77.0.1 or 10.77.0.2 address, cdi0 inte
 sudo adduser --system --group --no-create-home cdi
 sudo adduser cdi dialout
 sudo install -d -m 755 /opt/cdi
-sudo install -m 644 gateway.py dial.py tone.py ppp_call.py preflight.py /opt/cdi/
+sudo install -m 644 gateway.py news.py dial.py tone.py ppp_call.py preflight.py /opt/cdi/
 sudo install -m 755 network /opt/cdi/
 sudo install -m 644 cdi.service cdi-ppp.service /etc/systemd/system/
 sudo test -e /etc/cdi.toml || sudo install -o root -g cdi -m 640 example.toml /etc/cdi.toml
@@ -79,13 +79,28 @@ Wait for “Sending dial tone” before dialing. The gateway expects login, pass
 
 Read the journal from the top. Timestamps are seconds from process startup. CONNECT confirms carrier only. An unanswered prompt points to the login exchange. “Local login accepted” means the Pi sent the SLIP banner. “First inbound SLIP IPv4 packet” confirms the player sent IP data, and a DNS, HTTP or POP3 event confirms the request reached a local handler. DCD low means the modem reported loss of carrier. “Pi dropping DTR” is local cleanup, including after a timeout. The gateway omits login values and packet contents. Share just the timestamped events if troubleshooting.
 
-Use 10.77.0.2 for the player, 10.77.0.1 for DNS and mail where editable. The Pi intercepts the link's UDP 53 and TCP 110 even with fixed provider addresses. It locally answers the old ping to 194.130.212.34 through Linux ICMP. Check that your firewall permits this traffic. The news name resolves locally for setup but there is no news server.
+Use 10.77.0.2 for the player, 10.77.0.1 for DNS and mail where editable. The Pi intercepts the link's UDP 53 and TCP 110 even with fixed provider addresses. It locally answers the old ping to 194.130.212.34 through Linux ICMP. Check that your firewall permits this traffic. The news name resolves locally and the Pi intercepts TCP 119.
 
 Open http://10.77.0.1/ or http://www.cd-online.co.uk/ on the player. Both open the FrogFind homepage. Try the Philips CD-i search link. On failure compare packet summaries to logs. No packets after login suggests a serial prompt, address, carrier or framing issue. Do not share raw captures or mail contents.
 
-## FrogFind search and reader
+## Mixmin Usenet
 
-For an existing Aberdeen installation only gateway.py changes. Copy it to the Pi home directory, install with `sudo install -m 644 ~/gateway.py /opt/cdi/gateway.py`, and restart `sudo systemctl restart cdi.service` between calls. No configuration edits required.
+For an existing Aberdeen installation, copy gateway.py, news.py and network from this directory into the Pi login home directory. Between calls, run the following on the Pi. This preserves /etc/cdi.toml.
+
+```sh
+cd ~
+python3 news.py &&
+sudo install -m 644 news.py gateway.py /opt/cdi/ &&
+sudo install -m 755 network /opt/cdi/ &&
+sudo systemctl restart cdi.service
+sudo journalctl -fu cdi.service
+```
+
+The check reads a real article from rec.games.video.classic without opening the modem. The Pi connects anonymously to news.mixmin.net over verified TLS on port 563. Leave the Aberdeen news settings unchanged. The local reader allows GROUP, XOVER (up to 200 numbers) and ARTICLE. It limits each response to 128 KiB and each line to 8192 bytes. It blocks posting and credentials. Mixmin sees group and article requests. Articles retain their original encoding.
+
+Choose **Usenet newsgroups** on the homepage or open http://10.77.0.1/news.htm. Select a favorite or enter a group name, press Go and follow the generated link. The original disc menu also works as a source of links. Try rec.games.video.classic first. Look for NNTP GROUP 211, XOVER 224 and ARTICLE 220 in the journal. A 411 means the server lacks that group. If web links do nothing, try the same group from the disc's rec menu.
+
+## FrogFind search and reader
 
 The gateway serves FrogFind by default for the CD-Online login homepage and the Pi root. The CD-i requests the original 174 by 80 GIF from the Pi, which retrieves it from FrogFind once per call. Enable Images on the player to see it. If needed, use Goto and enter `http://10.77.0.1/frog.htm`. Try **Philips CD-i search** or type a search in the form. To read a public page, enter its complete http:// or https:// address in that form. Follow **Continue** when FrogFind asks. Directly visiting `http://10.77.0.1/philips.htm` starts the sample search without a form. Each results page and article has short links. Next advances through the local text, while Next Page in the search results queries FrogFind for more matches. Use Back for the previous page. If a link expires after reconnecting, search again.
 

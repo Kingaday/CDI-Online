@@ -20,9 +20,10 @@ Dell / Lenovo RD02-D400 USB voice modem
 │ network      nftables redirects and filtering             │
 │     ├─ UDP 53  → 1053   DNS mapping                       │
 │     ├─ TCP 110 → 8110   Mailbox → optional POP3 over TLS  │
+│     ├─ TCP 119 → 8119   News → Mixmin over TLS            │
 │     ├─ TCP 80  → 8080   Homepage, FrogFind, direct sites  │
 │     └─ Echo to the old server → Linux ICMP reply          │
-│ gateway.py   Runs the three listeners and web clients     │
+│ gateway.py   Runs the four listeners  and web clients     │
 └──────────────────────────┬─────────────────────────────────┘
                            ↕ Ethernet or Wi-Fi
          FrogFind · configured websites · optional mailbox
@@ -35,7 +36,7 @@ The Mac is the development and administration machine. It can be turned off whil
 ## Follow one call
 
 1. **Start the service.** Linux's service manager, systemd, reads `cdi.service`. It runs `network up` with root privileges to create the virtual IP interface and install a dedicated nftables table. The `cdi` account owns the interface and has access to the serial port through the `dialout` group.
-2. **Prepare the listeners.** The service runs `/usr/bin/python3 -u /opt/cdi/gateway.py /etc/cdi.toml` as `cdi`. The process starts DNS, POP3 and HTTP listeners in background threads. It then calls `dial.call()` on the main thread. The three services share one process and one configuration.
+2. **Prepare the listeners.** The service runs `/usr/bin/python3 -u /opt/cdi/gateway.py /etc/cdi.toml` as `cdi`. The process starts DNS, POP3, NNTP and HTTP listeners in background threads. It then calls `dial.call()` on the main thread. The four services share one process and one configuration.
 3. **Present a telephone line.** The inducer supplies the private loop. The Pi initializes the modem using AT commands. In voice mode, `tone.listen()` sends a dial tone and waits for the modem to report the first keypad digit. The Pi returns to data mode, waits eight seconds by default to allow dialing to finish, then sends `ATA` to answer. The configured 115200 baud is the USB serial rate. It does not measure the analog connection speed.
 4. **Authenticate.** The Aberdeen entry `01224418025` selects the Pipex profile on the CD-i. The Pi never has to match all those digits. The player formats subscriber ID `12345` as `cdo12345`. After the modem reports `CONNECT`, the Pi prompts for login, password and protocol. It checks the local credentials, expects SLIP and sends `10.77.0.2 MTU is 1006`. Use a separate test password because this part of the call is clear text.
 5. **Exchange packets.** SLIP means Serial Line Internet Protocol. The modem carries a stream of bytes. `dial.packets()` separates the stream into IP packets and removes SLIP escapes. `bridge()` checks the IPv4 source and length, then writes packets to `/dev/net/tun` attached to `cdi0`. Linux handles TCP and UDP. In the reverse direction, `frame()` escapes the reply and adds SLIP boundaries for the CD-i.
@@ -50,6 +51,7 @@ The `network` script applies destination NAT to packets arriving on `cdi0` from 
 |---|---|---|
 | DNS, UDP 53 | `10.77.0.1:1053` | Local lookup table. Unknown names get a negative answer. |
 | POP3, TCP 110, including `194.130.212.34` | `10.77.0.1:8110` | Empty mailbox by default. If configured, the Pi connects to the provider on TCP 995 with TLS. |
+| NNTP, TCP 119 | `10.77.0.1:8119` | Read-only Mixmin session over TLS on port 563. |
 | HTTP, TCP 80 | `10.77.0.1:8080` | Local HTML, a FrogFind request, or a request to a configured origin. |
 | ICMP echo to `194.130.212.34` | Linux at `10.77.0.1` | Local reply if permitted by the kernel and firewall. |
 | Other traffic | Blocked by the gateway rules | No general forwarding to the LAN or Internet. |
@@ -80,6 +82,7 @@ The gateway source is under `pi/` in the repository. The ZIP contains the conten
 |---|---|---|
 | `cdi.service` | `/etc/systemd/system/cdi.service` | Active SLIP service, privileges, startup, cleanup and retry. |
 | `network` | `/opt/cdi/network` | Shell script for the virtual interface, addresses, NAT and firewall. Tracks the active mode in `/run/cdi-gateway.active`. |
+| `news.py` | `/opt/cdi/news.py` | Group picker, NNTP bridge and live reader check. |
 | `gateway.py` | `/opt/cdi/gateway.py` | Main process, DNS, HTTP, FrogFind, mail, upstream fetches and browser tests. |
 | `dial.py` | `/opt/cdi/dial.py` | Serial modem control, prompts, local authentication, SLIP framing, TUN exchange and timestamped events. |
 | `tone.py` | `/opt/cdi/tone.py` | Voice-mode dial tone and keypad digit detection. |
@@ -149,4 +152,4 @@ sudo systemctl restart cdi.service
 
 The Version 2 hardware logs confirm modem carrier, local login, SLIP, a TCP connection to the POP3 handler, DNS requests and HTTP requests. The player displayed the simplified live example page and FrogFind homepage with the logo. The full search and reader path was tested from the Mac. A completed search on the player, the most recent credits layout, automatic homepage refresh, real provider mail and PPP still need hardware confirmation. The Version 1 footage does not establish a successful IP session. The former 502 cause remains unresolved.
 
-The gateway does not send SMTP mail, provide NNTP news or implement unrestricted Internet routing. It uses plaintext protocols on the isolated link. Replace the placeholder password in the installed configuration. Keep it separate from real accounts.
+The gateway does not send SMTP mail, post to Usenet or implement unrestricted Internet routing. It uses plaintext protocols on the isolated link. Replace the placeholder password in the installed configuration. Keep it separate from real accounts.

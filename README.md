@@ -23,7 +23,7 @@ Set a dedicated local password when the installer opens /etc/cdi.toml. Use the s
 
 ## Current baseline
 
-Hardware tests confirmed SLIP login, POP3 connection interception, DNS, HTTP, the simplified example page and the FrogFind homepage with its logo. The gateway supports FrogFind search and reading, plus direct access to selected sites. Real mailbox retrieval and the alternative PPP service still need hardware verification. SMTP and NNTP are not implemented.
+Hardware tests confirmed SLIP login, POP3 connection interception, DNS, HTTP, the simplified example page and the FrogFind homepage with its logo. The gateway supports FrogFind search and reading, plus direct access to selected sites. Real mailbox retrieval and the alternative PPP service still need hardware verification. The read-only Mixmin NNTP bridge passed a live article retrieval test on the Mac and awaits CD-i hardware testing. SMTP is not implemented.
 
 [FrogFind](https://frogfind.com/about) was built by [Action Retro](https://youtube.com/ActionRetro), with the logo by [Mac84](https://www.youtube.com/mac84) and search powered by DuckDuckGo. Modem handling was informed by [DreamPi](https://github.com/Kazade/dreampi). The gateway fetches the logo at runtime.
 
@@ -34,7 +34,7 @@ Keep the working baseline on `main`. Start each change from an updated main bran
 ```sh
 git switch main
 git pull --ff-only
-git switch -c feature/nntp
+git switch -c feature/newsgroups
 (cd pi && python3 -m unittest -v && sh -n network && sh -n setup.sh)
 git push -u origin HEAD
 ```

@@ -1,0 +1,50 @@
+#!/bin/sh
+set -eu
+marker=/run/cdi-gateway.active
+if [ "$1" = cleanup ] && [ ! -f "$marker" ]; then exit 0; fi
+if [ "$1" = down ] || [ "$1" = cleanup ]; then
+    [ -f "$marker" ] || exit 1
+    if [ "$(cat "$marker")" = up ]; then ip tuntap del dev cdi0 mode tun; fi
+    nft delete table ip cdi_gateway
+    rm -f "$marker"
+    exit
+fi
+[ "$1" = up ] || [ "$1" = ppp ]
+[ ! -e /sys/class/net/cdi0 ]
+if nft list table ip cdi_gateway >/dev/null 2>&1; then exit 1; fi
+if [ "$1" = up ]; then
+ip tuntap add dev cdi0 mode tun user cdi
+trap 'ip tuntap del dev cdi0 mode tun' EXIT
+ip addr add 10.77.0.1 peer 10.77.0.2/32 dev cdi0
+fi
+nft -f - <<'NFT'
+table ip cdi_gateway {
+    chain pre {
+        type nat hook prerouting priority -105; policy accept;
+        iifname "cdi0" ip saddr 10.77.0.2 udp dport 53 dnat to 10.77.0.1:1053
+        iifname "cdi0" ip saddr 10.77.0.2 tcp dport 110 dnat to 10.77.0.1:8110
+        iifname "cdi0" ip saddr 10.77.0.2 tcp dport 80 dnat to 10.77.0.1:8080
+        iifname "cdi0" ip saddr 10.77.0.2 ip daddr 194.130.212.34 icmp type echo-request dnat to 10.77.0.1
+    }
+    chain inbound {
+        type filter hook input priority -10; policy accept;
+        iifname != "cdi0" ip daddr 10.77.0.1 drop
+        iifname "cdi0" ip saddr 10.77.0.2 ip daddr 10.77.0.1 tcp dport { 8080, 8110 } accept
+        iifname "cdi0" ip saddr 10.77.0.2 ip daddr 10.77.0.1 udp dport 1053 accept
+        iifname "cdi0" ip saddr 10.77.0.2 ip daddr 10.77.0.1 icmp type echo-request accept
+        iifname "cdi0" drop
+    }
+    chain transit {
+        type filter hook forward priority -10; policy accept;
+        iifname "cdi0" drop
+        oifname "cdi0" drop
+    }
+}
+NFT
+trap 'nft delete table ip cdi_gateway' EXIT
+if [ "$1" = up ]; then
+trap 'nft delete table ip cdi_gateway; ip tuntap del dev cdi0 mode tun' EXIT
+ip link set cdi0 mtu 1006 up
+fi
+echo "$1" > "$marker"
+trap - EXIT

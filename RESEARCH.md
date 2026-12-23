@@ -1,0 +1,85 @@
+# CD-Online Issue 02 · SLIP investigation
+
+The disc has its own 68000 network stack in `cdi_app`. Static analysis shows a conditional mail check, DNS setup, and a timed ICMP echo request. I found no direct branch from a missed ping to modem hang-up. A trace from the player is needed to identify which path runs on your setup.
+
+## First test on the SLIP host
+
+Keep the link isolated with Internet forwarding off. Use dummy account details. The dialer and mail client transmit credentials in clear text. Substitute your interface name for `sl0`. Run this before the first IP packet, as soon as the interface exists.
+
+```sh
+sudo tcpdump -ni sl0 -tttt -l 'ip'
+```
+
+Record the exact player message, elapsed time from CONNECT to hang-up, and which side drops carrier first. Keep only the packet summaries. Avoid sharing raw captures, login text, or URL parameters.
+
+| Observation | Next test |
+|---|---|
+| No packets | Verify the serial login exchange and SLIP framing below. Check the interface exists early enough. |
+| Source IP differs from the player end of the link | Check the IP printed in the login banner and saved player settings. |
+| Repeated UDP to port 53 | Check the actual resolver address. Try a numeric mail/news address or local DNS. |
+| TCP SYN to port 110 | Try the empty mailbox below. The server sends the greeting first. |
+| ICMP echo to 194.130.212.34 | Compare its timing with the drop. The lab script does not answer this ping. |
+| TCP SYN to port 80 | Try a numeric local HTTP URL. The built-in web address can bypass DNS. |
+| Hang-up just after first TCP packet | Check for a reflected packet on the serial line. Ensure raw mode, no terminal echo, no login shell still reading the line. An echo can occur below the IP interface. |
+| Around five minutes of inactivity | Check the player's inactivity setting and prompt. |
+
+## Offline test peer
+
+Copy `lab.py` to the machine terminating SLIP. Python 3 standard library only. Example assumes the server already owns 10.0.0.1 and the CD-i uses 10.0.0.2. Replace both as needed. Run only the services you need on an isolated interface with free ports. Low ports may require elevated privileges.
+
+```sh
+sudo python3 lab.py 10.0.0.1 10.0.0.2 mail web
+```
+
+Set the player's mail server to the numeric server IP if editable. Try `http://10.0.0.1/` in GoTo. To test name resolution, add `dns` to the command and set the name server to 10.0.0.1. Try `http://cdi.test/`. Stop with Ctrl-C. The program accepts only the specified player's source IP, logs command names without arguments, serves one page and simulates an empty mailbox. DNS answers only a short list of lab and UK provider names. It does not forward queries, reconfigure routes, handle the serial login, or implement NNTP.
+
+If packet summaries still show old public destination addresses, the local listeners will never see those requests. Use editable numeric settings first. For fixed destinations, any address translation must be confined to the isolated SLIP ingress and preserve the return path. Avoid assigning the old public addresses on a connected LAN.
+
+## Login and hang-up evidence
+
+All offsets below are hexadecimal relative to the start of the extracted file.
+
+* `0x9836` collects serial text. `0x98AE` and `0x98CC` call the dotted IPv4 parser at `0x13C5A` with the local IP variable A6+0x1DF6. Avoid printing multiple IP addresses in the banner.
+* `0x128D6` handles modem input. `0x12ABC` searches a table at `0x5ADCC` with a four-byte string pointer and two-byte action per record. The strings include `OK`, `ogin:`, `sername:`, `assword:`, `otocol` and final markers including `dress:`, `slip login`, `MTU is` and the bytes C0 45. The protocol response can be lowercase `slip`. The match is state-dependent.
+* For a lab login, try separate prompts `login:`, `Password:`, `Protocol:`, waiting for a CR-terminated response after each. Then try `10.0.0.2 MTU is 1006\r\n` with the player's actual address, immediately switching to raw SLIP. This is a proposed test sequence. Keep the IP before the final trigger so a split serial read cannot trigger link-up before the address arrives.
+* `0x12B2E` accepts a final marker at state 5 or later and sets state 7. `0x129B0` sets the online flag A6+0x13C0. `0x9904` selects the receive routine, with SLIP unescaping at `0x9618`. The timeout switch at `0x12C44` reports errors in states 2–5 and returns directly for 6 and 7.
+* `0x12CAA` clears the online flag and sends `+++` then `ath0\r`. Calls via A6+0x702C reach this routine. `0x97DE` follows a scan for `NO CARRIER`. `0xA7F2–0xA81C` compares incoming TCP packet offsets 24 and 28 with a saved packet before checking the destination IP. Equality of both words (32 bits each, normally sequence and acknowledgment) triggers hang-up and event 12. This is consistent with reflected traffic. It does not establish that echo occurred.
+* A useful emulator breakpoint is module base + `0x12CAA` (raw disc offset `0x674532`). Inspect the return address at the top of the stack on entry. Module-relative `0xA820` points to the TCP comparison, `0x97E2` to the SLIP carrier string, and `0x36144` or `0x361E0` to UI paths.
+
+## Network evidence
+
+* `0x364BA` calls A6+0x75DE, resolving to `0x12CFC`. It fills missing server addresses via `0xC568`. That routine checks numeric addresses and built-in hosts before DNS on port 53. The Pipex profile at `0x5A756` has DNS 158.43.128.1 and 158.43.192.1, mail 194.130.212.34 and news 194.130.212.35. Saved settings can differ.
+* `0x364E4–0x36512` tests a preference bit and callback, displays “Checking your mail.....” and calls `0xF04E`. At `0xF098` it selects TCP port 110 and callback `0x10766`. The client expects +OK, USER, +OK, PASS, +OK, STAT, +OK followed by a count, then QUIT. The test service returns `+OK 0 0` for STAT. The failure callback at `0xD5A2` and continuation at `0x36342` do not themselves prove automatic hang-up.
+* `0x9B46` checks elapsed time since the timestamp updated by `0x9AA6`. At `0x9B92` it computes a remainder modulo 180 and calls `0xBE56` when the remainder is at least 170. That routine builds IPv4 protocol 1, ICMP type 8, code 0 to 194.130.212.34. A separate inactivity comparison at `0x9BAE` uses 300 × (setting + 1) and raises event 13. The strings include a five-minute inactivity prompt.
+* The address for www.cd-online.co.uk at `0xCF8E` is paired with 194.130.212.34 at `0x5A0BE`. Port 445 at `0x45008` is associated with a PolyGram order request, with no established role in SLIP startup.
+
+## Reproduce
+
+Run beside the original ISO. It uses 2352-byte sectors with 2048 data bytes at offset 24. The root is at LBA 2270 and cdi_app at LBA 2840. The optional extraction creates a new file without overwriting an existing copy. Capstone is only needed for disassembly.
+
+```sh
+python3 disc.py
+python3 disc.py --extract
+python3 trace.py refs c282d422 4eae702c
+python3 -m venv .venv
+.venv/bin/python -m pip install capstone==5.0.9
+.venv/bin/python trace.py 12caa 12cfc
+.venv/bin/python trace.py 9b46 9c2a
+.venv/bin/python trace.py 10766 10930
+```
+
+Start disassembly on an instruction boundary. Embedded tables, data and unrelocated operands can look like instructions. Initialized data starts at file offset 0x59A0E mapped to A6+0x1116. For example, A6+0x702C maps to file 0x5F924, a JMP to 0x12CAA. No image changes were made. Tests used local simulated requests, without a physical CD-i or modem.
+
+## Aberdeen in Issue 02
+
+The Aberdeen record at 0x5A98E points to 01224418025 at 0x132B7 and selects provider 0 (Pipex). The branch at 0x124E2 applies cdo%s to the subscriber ID. It does not force the Dutch PPP flag. Start with the SLIP service, checking the actual protocol response on hardware.
+
+## PPP selection in Issue 02
+
+The dial lookup at 0x12128 compares number suffixes using pointers five bytes before the end of each string. Avoid shorter test numbers. At 0x1222C–0x12260, provider 1 plus a subscriber ID starting with a decimal digit or the prefix uib selects provider 12. Its jump-table entry at 0x127BC goes to 0x12512. That branch sets A6+0x13C2 to 1 at 0x12524 and formats h%s@%s using cd-online.nl. This flag selects PPP handling at 0x9952. It can also be populated from saved settings. Interface language alone cannot identify the protocol.
+
+At 0x94A2 and 0x94B6, the PPP receiver dispatches IPCP (0x8021) and LCP (0xC021). The IPCP handler at 0x929E checks both status words before calling 0x120DE through A6+0x7032. This is a useful progress breakpoint. The serial prompt parser includes “Start PPP” and a separate binary marker 7F FF 03. The precise preamble required on hardware is unverified. See pi/README.md for the Aberdeen test.
+
+## Newsgroups (research only)
+
+The Issue 02 NEWS/CDO.HTM file lists cdo.cdi, cdo.games, cdo.general and cdo.help. The executable contains GROUP at 0x11B34, POST at 0x11B60, ARTICLE at 0x11C9D and XOVER at 0x11D26. A future local NNTP service could use these as its first compatibility tests. There is no port 119 handler in the baseline.

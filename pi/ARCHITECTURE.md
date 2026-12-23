@@ -1,0 +1,152 @@
+# CD-Online Issue 02 on a Raspberry Pi 3 B+
+
+The Pi acts as the player's private dial-up provider. It answers the call, checks the subscriber login, and provides local DNS, mail and web services. The CD-i still runs its own 1996 TCP/IP stack and browser. The Pi makes separate Internet requests when a service needs them. No disc patch or public telephone connection is required.
+
+## End-to-end map
+
+```text
+Philips CD-i · Issue 02 · browser and mail client
+10.77.0.2
+    ↕ serial
+Philips CD-i modem
+    ↕ private RJ11 line with a line voltage inducer
+Dell / Lenovo RD02-D400 USB voice modem
+    ↕ /dev/ttyACM0
+┌──────────────────── Raspberry Pi 3 B+ ─────────────────────┐
+│ tone.py      Dial tone and keypad detection               │
+│ dial.py      Answer → text login → SLIP packet exchange   │
+│     ↕                                                     │
+│ cdi0         Linux TUN interface · 10.77.0.1              │
+│ network      nftables redirects and filtering             │
+│     ├─ UDP 53  → 1053   DNS mapping                       │
+│     ├─ TCP 110 → 8110   Mailbox → optional POP3 over TLS  │
+│     ├─ TCP 80  → 8080   Homepage, FrogFind, direct sites  │
+│     └─ Echo to the old server → Linux ICMP reply          │
+│ gateway.py   Runs the three listeners and web clients     │
+└──────────────────────────┬─────────────────────────────────┘
+                           ↕ Ethernet or Wi-Fi
+         FrogFind · configured websites · optional mailbox
+
+Mac ── SSH / SCP over the home LAN ──→ Pi at its LAN IP
+```
+
+The Mac is the development and administration machine. It can be turned off while the CD-i is online. The LAN address can change with DHCP. On the player, use **10.77.0.1**, the Pi's address inside the private modem connection.
+
+## Follow one call
+
+1. **Start the service.** Linux's service manager, systemd, reads `cdi.service`. It runs `network up` with root privileges to create the virtual IP interface and install a dedicated nftables table. The `cdi` account owns the interface and has access to the serial port through the `dialout` group.
+2. **Prepare the listeners.** The service runs `/usr/bin/python3 -u /opt/cdi/gateway.py /etc/cdi.toml` as `cdi`. The process starts DNS, POP3 and HTTP listeners in background threads. It then calls `dial.call()` on the main thread. The three services share one process and one configuration.
+3. **Present a telephone line.** The inducer supplies the private loop. The Pi initializes the modem using AT commands. In voice mode, `tone.listen()` sends a dial tone and waits for the modem to report the first keypad digit. The Pi returns to data mode, waits eight seconds by default to allow dialing to finish, then sends `ATA` to answer. The configured 115200 baud is the USB serial rate. It does not measure the analog connection speed.
+4. **Authenticate.** The Aberdeen entry `01224418025` selects the Pipex profile on the CD-i. The Pi never has to match all those digits. The player formats subscriber ID `12345` as `cdo12345`. After the modem reports `CONNECT`, the Pi prompts for login, password and protocol. It checks the local credentials, expects SLIP and sends `10.77.0.2 MTU is 1006`. Use a separate test password because this part of the call is clear text.
+5. **Exchange packets.** SLIP means Serial Line Internet Protocol. The modem carries a stream of bytes. `dial.packets()` separates the stream into IP packets and removes SLIP escapes. `bridge()` checks the IPv4 source and length, then writes packets to `/dev/net/tun` attached to `cdi0`. Linux handles TCP and UDP. In the reverse direction, `frame()` escapes the reply and adds SLIP boundaries for the CD-i.
+6. **Answer legacy services.** Linux rewrites selected destination addresses and ports before passing requests to local listeners. It reverses the translation for replies. The first IP packet logged on the successful call went to the old mail server. The first web page can then come entirely from the Pi, apart from the logo.
+7. **Hang up and reset.** With carrier monitoring enabled, the bridge exits when the modem drops carrier. The Pi lowers DTR, a modem control signal, and closes the port. Systemd runs `network cleanup` and normally restarts the service after five seconds. An explicit service stop keeps it stopped. The new process starts with empty caches.
+
+## Why old server addresses still work
+
+The `network` script applies destination NAT to packets arriving on `cdi0` from `10.77.0.2`. This covers hardcoded IPs even if the CD-i skips DNS.
+
+| What the player requests | What answers | Internet activity |
+|---|---|---|
+| DNS, UDP 53 | `10.77.0.1:1053` | Local lookup table. Unknown names get a negative answer. |
+| POP3, TCP 110, including `194.130.212.34` | `10.77.0.1:8110` | Empty mailbox by default. If configured, the Pi connects to the provider on TCP 995 with TLS. |
+| HTTP, TCP 80 | `10.77.0.1:8080` | Local HTML, a FrogFind request, or a request to a configured origin. |
+| ICMP echo to `194.130.212.34` | Linux at `10.77.0.1` | Local reply if permitted by the kernel and firewall. |
+| Other traffic | Blocked by the gateway rules | No general forwarding to the LAN or Internet. |
+
+A direct request to a configured site works even when HTTP/1.0 omits the Host header. DNS assigns addresses in configuration order, starting at `198.18.1.1`. Linux preserves the original destination through translation. The web handler looks up that address to select the configured origin. These addresses identify sites on the private link only.
+
+## Three ways to load a page
+
+| CD-i action | Pi behavior |
+|---|---|
+| Request the CD-Online homepage or `http://10.77.0.1/` | Return the local `FROG_START` HTML. The separate `/frog.gif` request retrieves the original GIF from FrogFind once per call. |
+| Use the FrogFind form | Send the query or public URL to FrogFind via HTTPS. FrogFind produces results or a reader page. The Pi turns the response into small pages with local links. |
+| Use Goto for a hostname in `[sites]` | Fetch the path directly using the configured upstream scheme. This route does not simplify modern HTML. |
+
+**Example search.** The Philips CD-i shortcut requests `/philips.htm`. The Pi fetches `https://frogfind.com/?q=Philips+CD-i`. It replaces each long result URL with a short local address such as `/f1234abcd.htm`. Selecting a result uses the stored FrogFind reader link. The player never needs to negotiate TLS or process long reader URLs.
+
+FrogFind provides the external search and reading service. The Pi supplies the local interface, additional filtering and pagination. The footer credits Action Retro, Mac84 and DuckDuckGo. Only submit public searches and URLs. The FrogFind service receives them.
+
+**Navigation.** The Pi targets roughly 3,000 characters of content per page before navigation. Next within an article can serve a stored page without another Internet request. A results link to a new search page can trigger a new fetch. The process stores up to 2,048 short links and pages in memory. Links expire after eviction or a new call. The browser may retain an older page independently.
+
+**Diagnostics.** `/live1.htm` shows a simplified live example.org response. Its numbered Original HTML link serves the last fetched body unchanged. An HTTP 200 log records a successful write by the Pi. The television is the final check for browser compatibility.
+
+## Source and installed files
+
+The gateway source is under `pi/` in the repository. The ZIP contains the contents of that directory for transfer. On the Pi, `~/cdi-pi/` is the unpacked installer. The running service reads installed copies. Editing an unpacked copy alone will not affect the service.
+
+| File in the package | Installed location | Role |
+|---|---|---|
+| `cdi.service` | `/etc/systemd/system/cdi.service` | Active SLIP service, privileges, startup, cleanup and retry. |
+| `network` | `/opt/cdi/network` | Shell script for the virtual interface, addresses, NAT and firewall. Tracks the active mode in `/run/cdi-gateway.active`. |
+| `gateway.py` | `/opt/cdi/gateway.py` | Main process, DNS, HTTP, FrogFind, mail, upstream fetches and browser tests. |
+| `dial.py` | `/opt/cdi/dial.py` | Serial modem control, prompts, local authentication, SLIP framing, TUN exchange and timestamped events. |
+| `tone.py` | `/opt/cdi/tone.py` | Voice-mode dial tone and keypad digit detection. |
+| `example.toml` | Copied to `/etc/cdi.toml` | Configuration template. The installed file holds actual settings. Protect any real mailbox credentials. |
+| `preflight.py` | `/opt/cdi/preflight.py` | Checks local settings, TUN, routes and the serial port. Sends modem initialization commands. Run with the service stopped. |
+| `cdi-ppp.service` | `/etc/systemd/system/cdi-ppp.service` | Alternative PPP service. Conflicts with the working SLIP service. |
+| `ppp_call.py` | `/opt/cdi/ppp_call.py` | Experimental Dutch login and handoff to Linux pppd. Launches the application listeners separately as `cdi`. |
+| `setup.sh` | Installer folder only | Fresh installation, dependencies, tests, service account, file copies and preflight. |
+| `aberdeen.py` | Installer folder only | Optional migration of installed local login values using the template ID and a prompted password. Preserves modem and mail settings. |
+| `test_gateway.py` | Installer folder only | Simulated protocol and routing tests. Run `python3 -m unittest -v` from the package directory. |
+| `README.md` | Installer folder only | Setup, operating instructions and troubleshooting. |
+| `ARCHITECTURE.md` | Installer folder only | This guide. |
+
+### Inside gateway.py
+
+| Where to look | What to change or inspect |
+|---|---|
+| `main`, `Private`, `TCP`, `UDP` | Listener lifecycle, address binding and allowed player address. |
+| `addresses`, `answer`, `DNS` | Local hostname table and DNS packet handling. |
+| `mailbox`, `pop_session`, `Mail` | Local authentication and optional upstream mailbox. Supports listing, previews and retrieval. Blocks deletion. |
+| `Web.do_GET` | Maps an incoming destination and path to the homepage, logo, reader, diagnostics or a configured site. |
+| `FROG_START`, `frog_logo` | Homepage layout, links, credits and GIF caching. |
+| `frog_query`, `frog_link`, `frog_request` | Search terms, URLs, accepted result destinations and FrogFind requests. |
+| `FrogPage`, `FrogStore` | HTML filtering, short links and pages kept in memory. |
+| `fetch`, `web_reason`, `check_web` | Public IPv4 lookup, HTTP or verified HTTPS requests, response limits, redirects and error reporting. |
+| `ExampleText`, `live_example` | Simplified example.org comparison page. |
+
+### Other files on the Mac
+
+| File | Purpose |
+|---|---|
+| Issue 02 ISO | Original raw CD-i image used for analysis. The Pi does not mount it. |
+| `disc.py` | Reads the Issue 02 root directory and optionally extracts `cdi_app.bin`. |
+| `trace.py` | Checks the executable's hash, finds byte patterns and disassembles 68000 code using Capstone. |
+| `lab.py` | Early standalone test server. Keep it separate from the installed gateway. |
+| Top-level `README.md` | Reverse-engineering notes, offsets and protocol evidence. |
+| `IMG_0467.MOV`, `IMG_6556.MOV` | Version 1 dialing footage and the later Version 2 browser test. Both recordings stay outside Git. |
+| `cdi-pi.zip` | Transfer package. No ISO, recordings or live Pi configuration required. |
+
+## Operating notes
+
+| Change | Edit on the Pi |
+|---|---|
+| Modem path, tone, timing or serial speed | `[modem]` in `/etc/cdi.toml` |
+| Local subscriber ID and test password | `[local]` |
+| Remote POP3 provider and separate credentials | `[mail]` |
+| Direct hostnames and HTTP or HTTPS choice | `[sites]` |
+| Homepage, logo or search web layout | `/opt/cdi/gateway.py` |
+
+For persistent source changes, edit the Mac source and install the matching copy on the Pi. Restarting ends any active call. Reload systemd with `sudo systemctl daemon-reload` when changing a unit file.
+
+```sh
+# Inspect the running SLIP service on the Pi
+systemctl status cdi.service
+sudo journalctl -fu cdi.service
+ip -4 addr show cdi0
+sudo nft list table ip cdi_gateway
+
+# Check an upstream site without dialing
+sudo -u cdi python3 /opt/cdi/gateway.py /etc/cdi.toml --check-web example.org
+
+# After a configuration or Python change
+sudo systemctl restart cdi.service
+```
+
+## Evidence and limits
+
+The Version 2 hardware logs confirm modem carrier, local login, SLIP, a TCP connection to the POP3 handler, DNS requests and HTTP requests. The player displayed the simplified live example page and FrogFind homepage with the logo. The full search and reader path was tested from the Mac. A completed search on the player, the most recent credits layout, automatic homepage refresh, real provider mail and PPP still need hardware confirmation. The Version 1 footage does not establish a successful IP session. The former 502 cause remains unresolved.
+
+The gateway does not send SMTP mail, provide NNTP news or implement unrestricted Internet routing. It uses plaintext protocols on the isolated link. Replace the placeholder password in the installed configuration. Keep it separate from real accounts.

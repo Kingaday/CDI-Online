@@ -1,0 +1,22 @@
+[Unit]
+Description=CD-i private dial-in gateway
+After=network.target nftables.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User=cdi
+Group=cdi
+SupplementaryGroups=dialout
+WorkingDirectory=/opt/cdi
+ExecStartPre=+/opt/cdi/network up
+ExecStart=/usr/bin/python3 -u /opt/cdi/gateway.py /etc/cdi.toml
+ExecStopPost=+/opt/cdi/network cleanup
+Restart=always
+RestartSec=5
+NoNewPrivileges=yes
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

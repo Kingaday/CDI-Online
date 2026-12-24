@@ -1,3 +1,4 @@
+from contextlib import nullcontext
 import io
 import unittest
 
@@ -6,11 +7,15 @@ import news
 
 class ReaderTests(unittest.TestCase):
     def exchange(self, request, replies=b''):
-        server = io.BytesIO(b'200 Ready\r\n' + replies)
         sent = io.BytesIO()
-        server.write = sent.write
         output = io.BytesIO()
-        news.session(io.BytesIO(request), output.write, server)
+
+        def connect():
+            server = io.BytesIO(b'200 Ready\r\n' + replies)
+            server.write = sent.write
+            return server
+
+        news.session(io.BytesIO(request), output.write, connect)
         return output.getvalue(), sent.getvalue()
 
     def test_disc_sequence(self):
@@ -55,7 +60,8 @@ class ReaderTests(unittest.TestCase):
         for banner, reason in [(b'', 'peer closed'), (b'400 private detail\r\n', 'status 400'),
                                (b'bad\n', 'missing CRLF'), (b'x' * 8193, 'exceeds')]:
             with self.assertRaisesRegex(OSError, 'Mixmin greeting.*' + reason) as caught:
-                news.session(io.BytesIO(), self.fail, io.BytesIO(banner))
+                news.session(io.BytesIO(b'GROUP sci.astro\r\n'), io.BytesIO().write,
+                             lambda: nullcontext(io.BytesIO(banner)))
             self.assertNotIn('private detail', str(caught.exception))
 
     def test_reply_diagnostics(self):
@@ -63,3 +69,23 @@ class ReaderTests(unittest.TestCase):
             self.exchange(b'GROUP sci.astro\r\n')
         with self.assertRaisesRegex(OSError, 'XOVER data after .*peer closed'):
             self.exchange(b'XOVER 1-3\r\n', b'224 OK\r\n')
+
+    def test_local_greeting_without_upstream(self):
+        output = io.BytesIO()
+        news.session(io.BytesIO(b'MODE READER\r\nQUIT\r\n'), output.write, self.fail)
+        self.assertTrue(output.getvalue().startswith(b'201 '))
+        self.assertIn(b'205 ', output.getvalue())
+
+    def test_reconnect_after_group(self):
+        first = io.BytesIO(b'200 Ready\r\n211 1 1 1 sci.astro\r\n')
+        second = io.BytesIO(b'201 Ready\r\n211 1 1 1 sci.astro\r\n224 OK\r\n.\r\n')
+        first.write = io.BytesIO().write
+        sent = io.BytesIO()
+        second.write = sent.write
+        servers = iter([first, second])
+        commands = b'GROUP sci.astro\r\nXOVER 1-1\r\n'
+        output = io.BytesIO()
+        news.session(io.BytesIO(commands), output.write, lambda: nullcontext(next(servers)))
+        self.assertEqual(sent.getvalue(), commands)
+        self.assertEqual(output.getvalue().count(b'211 '), 1)
+        self.assertIn(b'224 OK', output.getvalue())

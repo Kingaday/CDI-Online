@@ -1,4 +1,5 @@
 """Read-only Issue 02 NNTP bridge to Mixmin. No credentials or posting."""
+from contextlib import ExitStack, contextmanager
 import re
 import socket
 import socketserver
@@ -36,7 +37,7 @@ def picker(path):
 def line(stream, stage='reader check', limit=8192):
     data = stream.readline(limit + 1)
     if not data:
-        raise OSError(f'{stage}: peer closed connection')
+        raise ConnectionError(f'{stage}: peer closed connection')
     if len(data) > limit:
         raise OSError(f'{stage}: line exceeds {limit} bytes')
     if not data.endswith(b'\r\n'):
@@ -48,13 +49,70 @@ def status_code(data):
     return data[:3].decode('ascii') if re.match(rb'[0-9]{3} ', data) else 'invalid'
 
 
-def session(client, write, upstream):
-    banner = status_code(line(upstream, 'Mixmin greeting'))
-    if banner not in ('200', '201'):
-        raise OSError(f'Mixmin greeting rejected (status {banner})')
-    dial.event('NNTP Mixmin greeting', banner)
+@contextmanager
+def mixmin():
+    dial.event('NNTP connecting to Mixmin')
+    with ExitStack() as stack:
+        try:
+            stage = 'TLS configuration'
+            context = ssl.create_default_context()
+            stage = 'Mixmin TCP port 563'
+            tcp = stack.enter_context(socket.create_connection((HOST, 563), timeout=12))
+            stage = 'Mixmin TLS handshake'
+            tls = stack.enter_context(context.wrap_socket(tcp, server_hostname=HOST))
+        except OSError as err:
+            raise OSError(f'{stage}: {err}') from err
+        yield stack.enter_context(tls.makefile('rwb'))
+
+
+def request(upstream, cmd, arg):
+    upstream.write(f'{cmd} {arg}\r\n'.encode('ascii'))
+    upstream.flush()
+    return line(upstream, f'{cmd} status')
+
+
+class Reader:
+    def __init__(self, stack, connect):
+        self.stack = stack
+        self.connect = connect
+        self.upstream = None
+        self.group = None
+
+    def send(self, cmd, arg):
+        # Only retry a lost connection before any reply has reached the player.
+        for attempt in range(2):
+            try:
+                if self.upstream is None:
+                    self.upstream = self.stack.enter_context(self.connect())
+                    banner = status_code(line(self.upstream, 'Mixmin greeting'))
+                    if banner not in ('200', '201'):
+                        raise OSError(f'Mixmin greeting rejected (status {banner})')
+                    dial.event('NNTP Mixmin greeting', banner)
+                    if self.group and cmd != 'GROUP':
+                        selected = request(self.upstream, 'GROUP', self.group)
+                        if status_code(selected) != '211':
+                            raise OSError('Could not reselect group on reconnect')
+                status = request(self.upstream, cmd, arg)
+                if cmd == 'GROUP' and status_code(status) == '211':
+                    self.group = arg
+                return status
+            except (ConnectionError, ssl.SSLEOFError):
+                if attempt:
+                    raise
+                dial.event('NNTP lost upstream before', cmd, 'reply, reconnecting once')
+                self.stack.close()
+                self.upstream = None
+
+
+def session(client, write, connect=mixmin):
+    with ExitStack() as stack:
+        serve(client, write, Reader(stack, connect))
+
+
+def serve(client, write, reader):
     greeting = b'201 CD-i Mixmin reader (no posting)\r\n'
     write(greeting)
+    dial.event('NNTP local greeting sent')
     while True:
         raw = client.readline(513)
         if not raw:
@@ -89,9 +147,7 @@ def session(client, write, upstream):
             write(b'500 Unsupported command or argument\r\n')
             continue
         dial.event('NNTP requesting', cmd, arg if cmd == 'XOVER' else '')
-        upstream.write(f'{cmd} {arg}\r\n'.encode('ascii'))
-        upstream.flush()
-        status = line(upstream, f'{cmd} status')
+        status = reader.send(cmd, arg)
         code = status[:3]
         dial.event('NNTP', cmd, status_code(status))
         if code != expected:
@@ -105,7 +161,7 @@ def session(client, write, upstream):
         reply = bytearray(status)
         if cmd != 'GROUP':
             while True:
-                data = line(upstream, f'{cmd} data after {len(reply)} bytes', LIMIT)
+                data = line(reader.upstream, f'{cmd} data after {len(reply)} bytes', LIMIT)
                 reply.extend(data)
                 if len(reply) > LIMIT:
                     dial.event('NNTP', cmd, 'exceeds response limit', LIMIT)
@@ -121,19 +177,10 @@ class News(socketserver.StreamRequestHandler):
     timeout = 120
 
     def handle(self):
-        dial.event('NNTP connecting to Mixmin')
         try:
-            stage = 'TLS configuration'
-            context = ssl.create_default_context()
-            stage = 'Mixmin TCP port 563'
-            with socket.create_connection((HOST, 563), timeout=12) as tcp:
-                stage = 'Mixmin TLS handshake'
-                with context.wrap_socket(tcp, server_hostname=HOST) as tls:
-                    stage = 'reader session'
-                    with tls.makefile('rwb') as upstream:
-                        session(self.rfile, self.wfile.write, upstream)
+            session(self.rfile, self.wfile.write)
         except OSError as err:
-            dial.event('NNTP connection error', stage, type(err).__name__, str(err))
+            dial.event('NNTP connection error', type(err).__name__, str(err))
             try:
                 self.wfile.write(b'400 News unavailable\r\n')
             except OSError:

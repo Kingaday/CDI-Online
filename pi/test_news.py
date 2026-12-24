@@ -89,3 +89,24 @@ class ReaderTests(unittest.TestCase):
         self.assertEqual(sent.getvalue(), commands)
         self.assertEqual(output.getvalue().count(b'211 '), 1)
         self.assertIn(b'224 OK', output.getvalue())
+
+    def test_arcade_empty_range_then_populated_group(self):
+        arcade = b'GROUP rec.games.video.arcade\r\n'
+        atari = b'GROUP rec.games.video.atari\r\n'
+        reverse = b'XOVER 5965-5964\r\n'
+        overview = b'XOVER 962-968\r\n'
+        replies = (b'211 0 5965 5964 rec.games.video.arcade\r\n'
+                   b'211 7 962 968 rec.games.video.atari\r\n'
+                   b'224 Overview\r\n968\tTitle\r\n.\r\n')
+        result, sent = self.exchange(arcade + reverse + atari + reverse + overview, replies)
+        self.assertEqual(sent, arcade + atari + overview)
+        self.assertIn(b'224 Overview follows\r\n.\r\n211 7', result)
+        self.assertEqual(result.count(b'501 '), 1)
+        self.assertIn(b'968\tTitle', result)
+
+    def test_zero_estimate_does_not_hide_valid_range(self):
+        cmds = b'GROUP test\r\nXOVER 1-3\r\n'
+        replies = b'211 0 1 3 test\r\n224 Overview\r\n2\tTitle\r\n.\r\n'
+        result, sent = self.exchange(cmds, replies)
+        self.assertEqual(sent, cmds)
+        self.assertIn(replies, result)

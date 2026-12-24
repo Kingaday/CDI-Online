@@ -113,6 +113,7 @@ def serve(client, write, reader):
     greeting = b'201 CD-i Mixmin reader (no posting)\r\n'
     write(greeting)
     dial.event('NNTP local greeting sent')
+    empty_range = None
     while True:
         raw = client.readline(513)
         if not raw:
@@ -137,6 +138,11 @@ def serve(client, write, reader):
             expected = b'220'
         elif cmd == 'XOVER' and re.fullmatch('[0-9]{1,10}-[0-9]{1,10}', arg):
             first, last = map(int, arg.split('-'))
+            # Issue 02 echoes the empty GROUP bounds (RFC 3977 section 6.1.1).
+            if (first, last) == empty_range:
+                write(b'224 Overview follows\r\n.\r\n')
+                dial.event('NNTP XOVER 224 empty group', first, last)
+                continue
             if not first <= last < first + 200:
                 dial.event('NNTP rejected XOVER range', first, last)
                 write(b'501 Invalid or excessive range\r\n')
@@ -159,7 +165,17 @@ def serve(client, write, reader):
             continue
         # Preserve wire dot stuffing. Never deliver half an article as a success.
         reply = bytearray(status)
-        if cmd != 'GROUP':
+        if cmd == 'GROUP':
+            fields = status.split()[1:4]
+            if len(fields) != 3 or not all(v.isdigit() and len(v) <= 10 for v in fields):
+                raise OSError('Invalid GROUP article bounds')
+            count, low, high = map(int, fields)
+            dial.event('NNTP GROUP estimate', count, 'low', low, 'high', high)
+            empty_range = None
+            if count == 0 and (low == high + 1 or low == high == 0):
+                empty_range = (low, high)
+        else:
+            rows = 0
             while True:
                 data = line(reader.upstream, f'{cmd} data after {len(reply)} bytes', LIMIT)
                 reply.extend(data)
@@ -169,6 +185,9 @@ def serve(client, write, reader):
                     return
                 if data == b'.\r\n':
                     break
+                rows += 1
+            if cmd == 'XOVER':
+                dial.event('NNTP overview rows', rows)
         write(bytes(reply))
         dial.event('NNTP sent', cmd, len(reply), 'bytes')
 

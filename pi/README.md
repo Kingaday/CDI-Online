@@ -96,7 +96,7 @@ sudo systemctl restart cdi.service
 sudo journalctl -fu cdi.service
 ```
 
-The check reads a real article from rec.games.video.classic without opening the modem. The Pi connects anonymously to news.mixmin.net over verified TLS on port 563. Leave the Aberdeen news settings unchanged. The local reader allows GROUP, XOVER (up to 200 numbers) and ARTICLE. It limits each response to 128 KiB and each line to 8192 bytes. It blocks posting and credentials. Mixmin sees group and article requests. Articles retain their original encoding.
+The check reads a real article from rec.games.video.classic without opening the modem. The Pi connects anonymously to news.mixmin.net over verified TLS on port 563. Leave the Aberdeen news settings unchanged. The local reader allows GROUP, XOVER (up to 200 numbers) and ARTICLE. It limits each response to 128 KiB and status lines to 8192 bytes. It blocks posting and credentials. Mixmin sees group and article requests. Articles retain their original encoding.
 
 Choose **Usenet newsgroups** on the homepage or open http://10.77.0.1/news.htm. Select a favorite or enter a group name, press Go and follow the generated link. The original disc menu also works as a source of links. Try rec.games.video.classic first. Look for NNTP GROUP 211, XOVER 224 and ARTICLE 220 in the journal. A 411 means the server lacks that group. If web links do nothing, try the same group from the disc's rec menu.
 

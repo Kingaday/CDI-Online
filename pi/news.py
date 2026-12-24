@@ -33,16 +33,26 @@ def picker(path):
     return page.encode('ascii')
 
 
-def line(stream):
-    data = stream.readline(8193)
-    if len(data) > 8192 or not data.endswith(b'\r\n'):
-        raise OSError('Incomplete or oversized NNTP line')
+def line(stream, stage='reader check', limit=8192):
+    data = stream.readline(limit + 1)
+    if not data:
+        raise OSError(f'{stage}: peer closed connection')
+    if len(data) > limit:
+        raise OSError(f'{stage}: line exceeds {limit} bytes')
+    if not data.endswith(b'\r\n'):
+        raise OSError(f'{stage}: missing CRLF after {len(data)} bytes')
     return data
 
 
+def status_code(data):
+    return data[:3].decode('ascii') if re.match(rb'[0-9]{3} ', data) else 'invalid'
+
+
 def session(client, write, upstream):
-    if line(upstream)[:4] not in (b'200 ', b'201 '):
-        raise OSError('Mixmin refused reader connection')
+    banner = status_code(line(upstream, 'Mixmin greeting'))
+    if banner not in ('200', '201'):
+        raise OSError(f'Mixmin greeting rejected (status {banner})')
+    dial.event('NNTP Mixmin greeting', banner)
     greeting = b'201 CD-i Mixmin reader (no posting)\r\n'
     write(greeting)
     while True:
@@ -70,20 +80,23 @@ def session(client, write, upstream):
         elif cmd == 'XOVER' and re.fullmatch('[0-9]{1,10}-[0-9]{1,10}', arg):
             first, last = map(int, arg.split('-'))
             if not first <= last < first + 200:
+                dial.event('NNTP rejected XOVER range', first, last)
                 write(b'501 Invalid or excessive range\r\n')
                 continue
             expected = b'224'
         else:
+            dial.event('NNTP unsupported command or argument')
             write(b'500 Unsupported command or argument\r\n')
             continue
+        dial.event('NNTP requesting', cmd, arg if cmd == 'XOVER' else '')
         upstream.write(f'{cmd} {arg}\r\n'.encode('ascii'))
         upstream.flush()
-        status = line(upstream)
+        status = line(upstream, f'{cmd} status')
         code = status[:3]
-        dial.event('NNTP', cmd, code.decode('ascii', 'replace'))
+        dial.event('NNTP', cmd, status_code(status))
         if code != expected:
             if not re.fullmatch(b'[45][0-9]{2}', code):
-                raise OSError('Unexpected NNTP reply')
+                raise OSError(f'{cmd}: unexpected status {status_code(status)}')
             write(status)
             if code == b'400':
                 return
@@ -92,14 +105,16 @@ def session(client, write, upstream):
         reply = bytearray(status)
         if cmd != 'GROUP':
             while True:
-                data = line(upstream)
+                data = line(upstream, f'{cmd} data after {len(reply)} bytes', LIMIT)
                 reply.extend(data)
                 if len(reply) > LIMIT:
+                    dial.event('NNTP', cmd, 'exceeds response limit', LIMIT)
                     write(b'400 Response too large for CD-i\r\n')
                     return
                 if data == b'.\r\n':
                     break
         write(bytes(reply))
+        dial.event('NNTP sent', cmd, len(reply), 'bytes')
 
 
 class News(socketserver.StreamRequestHandler):
@@ -108,13 +123,17 @@ class News(socketserver.StreamRequestHandler):
     def handle(self):
         dial.event('NNTP connecting to Mixmin')
         try:
+            stage = 'TLS configuration'
             context = ssl.create_default_context()
-            with socket.create_connection((HOST, 563), timeout=12) as tcp, \
-                    context.wrap_socket(tcp, server_hostname=HOST) as tls, \
-                    tls.makefile('rwb') as upstream:
-                session(self.rfile, self.wfile.write, upstream)
+            stage = 'Mixmin TCP port 563'
+            with socket.create_connection((HOST, 563), timeout=12) as tcp:
+                stage = 'Mixmin TLS handshake'
+                with context.wrap_socket(tcp, server_hostname=HOST) as tls:
+                    stage = 'reader session'
+                    with tls.makefile('rwb') as upstream:
+                        session(self.rfile, self.wfile.write, upstream)
         except OSError as err:
-            dial.event('NNTP connection error', type(err).__name__, err.errno)
+            dial.event('NNTP connection error', stage, type(err).__name__, str(err))
             try:
                 self.wfile.write(b'400 News unavailable\r\n')
             except OSError:
@@ -142,13 +161,13 @@ def check():
             client.sendall(f'XOVER {max(1, high-19)}-{high}\r\n'.encode())
             expect(b'224')
             article = None
-            for row in iter(lambda: line(reader), b'.\r\n'):
+            for row in iter(lambda: line(reader, limit=LIMIT), b'.\r\n'):
                 article = int(row.split(b'\t')[0])
             if article is None:
                 raise SystemExit('No recent articles in range')
             client.sendall(f'ARTICLE {article}\r\n'.encode())
             expect(b'220')
-            size = sum(len(row) for row in iter(lambda: line(reader), b'.\r\n'))
+            size = sum(len(row) for row in iter(lambda: line(reader, limit=LIMIT), b'.\r\n'))
             client.sendall(b'QUIT\r\n')
             expect(b'205')
             print('Mixmin TLS OK, article received:', size, 'bytes')

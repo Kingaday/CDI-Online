@@ -45,3 +45,21 @@ class ReaderTests(unittest.TestCase):
 
     def test_invalid_picker(self):
         self.assertNotIn(b'<script>', news.picker('/news.htm?group=%3Cscript%3E'))
+
+    def test_long_article_line(self):
+        article = b'220 3 <id>\r\n\r\n' + b'x' * 9000 + b'\r\n.\r\n'
+        result, _ = self.exchange(b'ARTICLE 3\r\n', article)
+        self.assertIn(article, result)
+
+    def test_greeting_diagnostics(self):
+        for banner, reason in [(b'', 'peer closed'), (b'400 private detail\r\n', 'status 400'),
+                               (b'bad\n', 'missing CRLF'), (b'x' * 8193, 'exceeds')]:
+            with self.assertRaisesRegex(OSError, 'Mixmin greeting.*' + reason) as caught:
+                news.session(io.BytesIO(), self.fail, io.BytesIO(banner))
+            self.assertNotIn('private detail', str(caught.exception))
+
+    def test_reply_diagnostics(self):
+        with self.assertRaisesRegex(OSError, 'GROUP status: peer closed'):
+            self.exchange(b'GROUP sci.astro\r\n')
+        with self.assertRaisesRegex(OSError, 'XOVER data after .*peer closed'):
+            self.exchange(b'XOVER 1-3\r\n', b'224 OK\r\n')

@@ -55,7 +55,7 @@ Use a dedicated Pi with no conflicting 10.77.0.1 or 10.77.0.2 address, cdi0 inte
 sudo adduser --system --group --no-create-home cdi
 sudo adduser cdi dialout
 sudo install -d -m 755 /opt/cdi
-sudo install -m 644 gateway.py news.py dial.py tone.py ppp_call.py preflight.py /opt/cdi/
+sudo install -m 644 gateway.py mail.py news.py dial.py tone.py ppp_call.py preflight.py /opt/cdi/
 sudo install -m 755 network /opt/cdi/
 sudo install -m 644 cdi.service cdi-ppp.service /etc/systemd/system/
 sudo test -e /etc/cdi.toml || sudo install -o root -g cdi -m 640 example.toml /etc/cdi.toml
@@ -79,17 +79,17 @@ Wait for “Sending dial tone” before dialing. The gateway expects login, pass
 
 Read the journal from the top. Timestamps are seconds from process startup. CONNECT confirms carrier only. An unanswered prompt points to the login exchange. “Local login accepted” means the Pi sent the SLIP banner. “First inbound SLIP IPv4 packet” confirms the player sent IP data, and a DNS, HTTP or POP3 event confirms the request reached a local handler. DCD low means the modem reported loss of carrier. “Pi dropping DTR” is local cleanup, including after a timeout. The gateway omits login values and packet contents. Share just the timestamped events if troubleshooting.
 
-Use 10.77.0.2 for the player, 10.77.0.1 for DNS and mail where editable. The Pi intercepts the link's UDP 53 and TCP 110 even with fixed provider addresses. It locally answers the old ping to 194.130.212.34 through Linux ICMP. Check that your firewall permits this traffic. The news name resolves locally and the Pi intercepts TCP 119.
+Use 10.77.0.2 for the player, 10.77.0.1 for DNS and mail where editable. The Pi intercepts the link's UDP 53 and TCP ports 25 and 110 even with fixed provider addresses. It locally answers the old ping to 194.130.212.34 through Linux ICMP. Check that your firewall permits this traffic. The news name resolves locally and the Pi intercepts TCP 119.
 
 Open http://10.77.0.1/ or http://www.cd-online.co.uk/ on the player. Both open the FrogFind homepage. Try the Philips CD-i search link. On failure compare packet summaries to logs. No packets after login suggests a serial prompt, address, carrier or framing issue. Do not share raw captures or mail contents.
 
 ## Usenet settings
 
-For an existing Aberdeen installation, copy gateway.py, news.py and network from this directory into the Pi login home directory. Before restarting, use `sudoedit /etc/cdi.toml` to copy the complete [news section from example.toml](example.toml) into your installed configuration. Replace only the news section if it already exists. Keep your modem, login and mail settings. Between calls, run the following on the Pi.
+For an existing Aberdeen installation, copy gateway.py, mail.py, news.py and network from this directory into the Pi login home directory. Before restarting, use `sudoedit /etc/cdi.toml` to copy the complete [news section from example.toml](example.toml) into your installed configuration. Replace only the news section if it already exists. Keep your modem, login and mail settings. Between calls, run the following on the Pi.
 
 ```sh
 cd ~
-sudo install -m 644 news.py gateway.py /opt/cdi/ &&
+sudo install -m 644 mail.py news.py gateway.py /opt/cdi/ &&
 sudo install -m 755 network /opt/cdi/ &&
 sudo systemctl restart cdi.service
 sudo journalctl -fu cdi.service
@@ -113,7 +113,7 @@ Choose **Usenet newsgroups** on the homepage or open http://10.77.0.1/news.htm. 
 
 ### Optional public posting
 
-Update both `news.py` and `gateway.py` together. In `sudoedit /etc/cdi.toml`, edit only the post_as line in the existing [news] section. Use an address you are willing to publish. Set `post_as = ""` for read-only access.
+Keep `gateway.py`, `mail.py` and `news.py` together in the installed directory. In `sudoedit /etc/cdi.toml`, edit only the post_as line in the existing [news] section. Use an address you are willing to publish. Set `post_as = ""` for read-only access.
 
 ```toml
 post_as = "reader@example.invalid"
@@ -141,7 +141,67 @@ From the installed folder run `sudo -u cdi python3 /opt/cdi/gateway.py /etc/cdi.
 
 ## 4. Enable real mail and web access
 
-For POP3 use a dedicated small mailbox with POP enabled. First check whether the provider removes or archives retrieved messages automatically. Edit /etc/cdi.toml on the Pi. Under [mail] set host to the provider's DNS name, user to its account name and password to a provider-approved app password. Keep those credentials off the CD-i. The Pi uses verified implicit TLS on 995 with USER/PASS. OAuth-only accounts require an additional adapter. If the player's local mail username differs, set local_user and local_password to the CD-i values. DELE is blocked. There is no SMTP sending. The proxy passes MIME through, so plain text is best. It caps full-message retrieval at 256 KiB and TOP at 100 lines. A large mailbox or complex MIME can exceed the player's capabilities. No mail is cached on the Pi.
+**Upgrading from the earlier read-only mailbox?** The CD-i Bin now deletes messages from the provider on sync. Use a dedicated test mailbox and check the provider’s retention settings first.
+
+### Receiving email
+
+Enable POP3 access at the provider. Keep the CD-i’s local login and original mail server settings. Edit the existing `[mail]` section in `/etc/cdi.toml` on the Pi. Keep provider credentials out of the repository and off the player.
+
+| Setting | Value |
+| --- | --- |
+| `host` | POP3 hostname, e.g. `mail.eclipso.de`. Leave empty for a simulated empty mailbox. |
+| `user` | Provider login. Use the full email address for eclipso and for SMTP. |
+| `password` | Password accepted by the provider for mail clients. |
+| `local_user`, `local_password` | Optional overrides if the player sends different POP3 credentials from the dial-in login. |
+| `smtp_host` | Optional [outgoing mail server](#sending-email). |
+
+The Pi connects using verified TLS on port 995 and POP3 USER/PASS. OAuth-only accounts require an adapter. Restart `cdi.service` between calls after changing settings.
+
+### Deleting mail on the server
+
+The CD-i Bin acts on the real POP3 mailbox. No separate storage or configuration is required. Refresh the inbox before selecting a message, especially after an upgrade or after changing mail in webmail. POP3 numbers can change across sessions. For the first test use a disposable message and check the result in webmail.
+
+The Pi forwards each DELE to the provider and logs `POP3 provider marked for deletion`. A successful QUIT from the player commits pending deletions and the gateway logs `POP3 provider confirmed deletions`. RSET cancels the pending changes. If the player disconnects before QUIT, the Pi closes the provider connection without committing. If confirmation is lost after sending QUIT, check webmail before attempting another deletion. The gateway does not retry automatically. Do not rely on a recoverable Trash copy.
+
+### Message display and replies
+
+**Known limitation.** Issue 02 can still show “letter truncated” even when the visible message is short. Use webmail to check the full text. The journal records LIST, TOP, RETR and compact letter events without message content.
+
+The gateway decodes quoted-printable and base64 plain text. It prefers the inline plain-text part of multipart mail and passes through HTML-only mail. Converted text uses Latin-1 with question marks for unsupported characters. Full-message retrieval is limited to 256 KiB and previews to 100 lines.
+
+On LIST, the Pi checks up to ten messages between 4,096 bytes and 256 KiB for a shorter plain-text version. It keeps compact copies in memory for that POP3 session only. Longer or incomplete messages retain their original listing size. STAT reports the provider total.
+
+The CD-i stores only 60 characters of the sender and alters angle brackets. The gateway simplifies single From and Reply-To fields to bare mailboxes. Check the recipient on the CD-i before sending. A cached letter may retain the original sender. SMTP response logs omit addresses and message content.
+
+### Sending email
+
+For an existing installation with working POP3 and Usenet, copy `mail.py`, `gateway.py` and `network` from the same revision to the Pi login directory. Between calls, run these commands on the Pi.
+
+```sh
+sudo install -m 644 ~/mail.py ~/gateway.py /opt/cdi/
+sudo install -m 755 ~/network /opt/cdi/
+sudoedit /etc/cdi.toml
+```
+
+Add the following line inside the existing `[mail]` section for [eclipso](https://www.eclipso.eu/pop3-imap-smtp-settings/). Keep the existing POP3 settings. Other providers need authenticated implicit TLS on port 465 with the same login for both services. The username must be the full sender address. Leave smtp_host empty or omit it to disable sending.
+
+```toml
+smtp_host = "mail.eclipso.de"
+```
+
+Test the provider login without submitting mail. After a successful check, restart the service so the new network rules take effect.
+
+```sh
+sudo -u cdi python3 /opt/cdi/gateway.py /etc/cdi.toml --check-smtp &&
+sudo systemctl restart cdi.service
+sudo journalctl -fu cdi.service
+```
+
+Keep the original CD-i server and local credentials. Only the authenticated private modem link should have access. On that link the player submits plain text without separate SMTP authentication. Anyone with dial-in access can send as the configured account. The Pi rebuilds the message with your actual email address as From and sends to one ASCII recipient. It treats the CD-i subject and body as Latin-1, converts to UTF-8 and limits incoming message data to 256 KiB. No attachments or additional recipients are supported.
+
+For a first test, compose a short plain-text message addressed to yourself. Look for `SMTP provider accepted message` and check webmail for delivery. If the journal reports an unknown outcome, check delivery before retrying. The Pi has no outbound queue and never retries automatically. Provider acceptance does not guarantee delivery.
+
+### Web access
 
 Add trusted hostnames to [sites] using the example format. Always type http:// on the CD-i. The Pi uses the configured upstream scheme per host, validates HTTPS certificates, and serves the result to the player over the private cleartext link. The local DNS server gives each configured origin a distinct 198.18.1.x address. Linux SO_ORIGINAL_DST recovers this address after translation, even for HTTP/1.0 requests without Host. Unknown DNS names fail locally. Only GET is supported. Small direct HTML, plain text, JPEG and GIF responses up to 256 KiB work best. Same-host redirects and gzip responses are supported. Cross-host redirects, JS rendering, HTTPS links on the player, forms, cookies, headers for authentication and modern page conversion are outside this prototype. Avoid entering sensitive information or visiting untrusted sites on this legacy browser.
 
@@ -159,4 +219,8 @@ Restart with `sudo systemctl restart cdi` after edits. Stop automatic answering 
 
 ## Hardware result for Issue 02
 
-The Pi 3 B+ and RD02-D400 on /dev/ttyACM0 established SLIP with the Aberdeen setup. The first logged IPv4 packet went to 194.130.212.34 on TCP port 110. The Pi accepted the POP3 connection and later received HTTP requests, including two for example.org. This confirms local login, SLIP and request routing. The test footage shows the links page at 5 seconds and the original generic HTTP 502 at 12 seconds. The POP3 transaction outcome and cause of the upstream error are unknown. PPP and a real mailbox remain unverified. The automated tests use simulated data.
+The Raspberry Pi 3 B+ and RD02-D400 on `/dev/ttyACM0` established SLIP using the Aberdeen profile. The first logged IPv4 packet went to the original mail server at `194.130.212.34:110`.
+
+With eclipso, the player reported new mail, displayed sender and subject, opened messages and stopped showing literal quoted-printable line markers after decoding. Composing, replying and deleting a message on the server worked on hardware. The “letter truncated” warning persists. PPP remains unverified.
+
+Run `python3 -m unittest -v` from the `pi` directory for offline tests. These use simulated mailboxes and do not send or delete real mail.

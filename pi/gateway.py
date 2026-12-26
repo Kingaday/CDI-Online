@@ -7,7 +7,6 @@ from urllib.parse import urljoin, urlsplit, parse_qs, urlencode, quote
 from collections import OrderedDict
 import sys
 import contextlib
-import hmac
 import html
 from html.parser import HTMLParser
 import re
@@ -15,7 +14,6 @@ import secrets
 import http.client
 import http.server
 import ipaddress
-import poplib
 import socket
 import socketserver
 import ssl
@@ -24,6 +22,7 @@ import threading
 import tomllib
 
 import dial
+import mail
 import news
 
 PI = '10.77.0.1'
@@ -69,109 +68,6 @@ class DNS(socketserver.BaseRequestHandler):
         reply = answer(data, self.server.names)
         if reply:
             sock.sendto(reply, self.client_address)
-
-
-def mailbox(cfg, user, password):
-    mail = cfg['mail']
-    local_user = mail.get('local_user', cfg['local']['user'])
-    accepted = dial.matches(user, local_user) or hmac.compare_digest(user, ('h'+local_user).encode('ascii'))
-    if not accepted or not hmac.compare_digest(
-            password, mail.get('local_password', cfg['local']['password']).encode('ascii')):
-        raise PermissionError
-    if not mail['host']:
-        return None
-    remote = poplib.POP3_SSL(mail['host'], 995, timeout=15, context=ssl.create_default_context())
-    try:
-        remote.user(mail['user'])
-        remote.pass_(mail['password'])
-        return remote
-    except Exception:
-        remote.close()
-        raise
-
-
-def pop_session(stream, write, cfg):
-    def send(data):
-        write(data+b'\r\n')
-    user = remote = None
-    ready = False
-    send(b'+OK CD-i')
-    try:
-        while True:
-            raw = stream.readline(513)
-            if not raw or len(raw) > 512 or not raw.endswith(b'\n'):
-                return
-            cmd, _, arg = raw.rstrip(b'\r\n').partition(b' ')
-            cmd = cmd.upper()
-            if cmd == b'QUIT':
-                send(b'+OK bye')
-                return
-            if not ready:
-                if cmd == b'USER' and arg:
-                    user = arg
-                    send(b'+OK')
-                elif cmd == b'PASS' and user:
-                    remote = mailbox(cfg, user, arg)
-                    ready = True
-                    send(b'+OK')
-                else:
-                    send(b'-ERR login required')
-                continue
-            if cmd == b'STAT':
-                count, total = remote.stat() if remote else (0,0)
-                send(b'+OK %d %d' % (count,total))
-            elif cmd == b'LIST' and not arg:
-                lines = remote.list()[1] if remote else []
-                send(b'+OK %d messages' % len(lines))
-                for item in lines:
-                    send(item)
-                send(b'.')
-            elif cmd in (b'TOP',b'RETR',b'LIST') and remote:
-                args = arg.split()
-                if len(args) != (2 if cmd == b'TOP' else 1) or not all(a.isdigit() for a in args):
-                    send(b'-ERR arguments')
-                    continue
-                n = int(args[0])
-                if not n:
-                    send(b'-ERR number')
-                    continue
-                listing = remote.list(n)
-                if cmd == b'LIST':
-                    send(listing)
-                    continue
-                if cmd == b'TOP':
-                    lines = remote.top(n, min(int(args[1]), 100))[1]
-                elif int(listing.split()[2]) <= LIMIT:
-                    lines = remote.retr(n)[1]
-                else:
-                    send(b'-ERR message too large')
-                    continue
-                size = sum(len(s)+2 for s in lines)
-                if size > LIMIT:
-                    send(b'-ERR message too large')
-                    continue
-                send(b'+OK %d octets' % size)
-                for s in lines:
-                    send(b'.'+s if s.startswith(b'.') else s)
-                send(b'.')
-            elif cmd in (b'NOOP', b'RSET'):
-                send(b'+OK')
-            else:
-                send(b'-ERR read only or unavailable')
-    except (OSError, ValueError, poplib.error_proto) as err:
-        dial.event('Mailbox error', type(err).__name__)
-        send(b'-ERR mailbox unavailable')
-    finally:
-        if remote:
-            remote.close()  # never commit deletions
-
-
-class Mail(socketserver.StreamRequestHandler):
-    timeout = 90
-
-    def handle(self):
-        dial.event('POP3 connection')
-        pop_session(self.rfile, self.wfile.write, self.server.cfg)
 
 
 class WebError(ValueError):
@@ -614,10 +510,13 @@ def main():
     parser.add_argument('config')
     parser.add_argument('--probe', action='store_true')
     parser.add_argument('--serve', action='store_true')
+    parser.add_argument('--check-smtp', action='store_true', help='Test SMTP login without sending mail')
     parser.add_argument('--check-web', metavar='SITE', help='Fetch a configured site without opening the modem')
     args = parser.parse_args()
     with open(args.config,'rb') as f:
         cfg = tomllib.load(f)
+    if args.check_smtp:
+        raise SystemExit(mail.check_smtp(cfg['mail']))
     try:
         news_settings = news.Settings.from_config(cfg)
     except ValueError as err:
@@ -631,7 +530,13 @@ def main():
     if cfg['local']['password'] in ('','CHANGE_ME') or not cfg['local']['user']:
         parser.error('Set local user and password')
     with contextlib.ExitStack() as stack:
-        for cls, port, handler in [(UDP,1053,DNS),(TCP,8110,Mail),(TCP,8119,news.News),(TCP,8080,Web)]:
+        listeners = [(UDP, 1053, DNS), (TCP, 8110, mail.Mail),
+                     (TCP, 8119, news.News), (TCP, 8080, Web)]
+        if cfg['mail'].get('smtp_host'):
+            if not mail.smtp_configured(cfg['mail']):
+                parser.error('Check mail.smtp_host, mail.user (full email address) and mail.password')
+            listeners.append((TCP, 8025, mail.SMTP))
+        for cls, port, handler in listeners:
             srv = stack.enter_context(cls((PI,port),handler,bind_and_activate=False))
             srv.news = news_settings
             srv.freebind = args.serve

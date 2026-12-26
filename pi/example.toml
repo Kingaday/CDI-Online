@@ -19,6 +19,10 @@ password = "CHANGE_ME"
 host = ""
 user = ""
 password = ""
+# Optional SMTP over TLS (465). Uses the same user and password as POP3.
+# For eclipso set smtp_host = "mail.eclipso.de". Empty disables sending.
+smtp_host = ""
+# Bin + sync deletes mail on the POP3 server after a successful QUIT.
 # Override if the POP3 client uses different local credentials
 # local_user = "cdo12345"
 # local_password = "..."

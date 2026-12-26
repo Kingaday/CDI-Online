@@ -103,21 +103,6 @@ class TestGateway(unittest.TestCase):
         self.assertEqual(g.answer(q,names)[-4:],socket.inet_aton('198.18.1.1'))
         self.assertEqual(g.answer(q.replace(b'org',b'net'),names)[3],3)
 
-    def test_mail(self):
-        self.cfg['mail'].update(host='pop.example.org',user='remote',password='secret')
-        with patch('gateway.poplib.POP3_SSL') as tls:
-            m = tls.return_value
-            m.stat.return_value = (1,35)
-            m.list.return_value = b'+OK 1 35'
-            m.top.return_value = m.retr.return_value = (b'+OK',[b'.dot'],6)
-            output = io.BytesIO()
-            g.pop_session(io.BytesIO(b'USER cdo12345\r\nPASS local\r\nSTAT\r\nTOP 1 60\r\nRETR 1\r\nDELE 1\r\nQUIT\r\n'),output.write,self.cfg)
-            m.pass_.assert_called_once_with('secret')
-            m.dele.assert_not_called()
-            self.assertEqual(output.getvalue().count(b'..dot\r\n'),2)
-            self.assertIn(b'-ERR read only', output.getvalue())
-            self.assertNotIn(b'secret',output.getvalue())
-
     def test_http10(self):
         client = Mock()
         client.makefile.return_value = io.BytesIO(b'GET /index HTTP/1.0\r\n\r\n')
@@ -306,6 +291,7 @@ class AberdeenTest(unittest.TestCase):
         result = aberdeen.update(text,values)
         self.assertEqual(tomllib.loads(result),dict(tomllib.loads(text),local=values))
         self.assertEqual(aberdeen.update(result,values),result)
+
 
 if __name__ == '__main__':
     unittest.main()

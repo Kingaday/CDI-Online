@@ -23,7 +23,15 @@ Set a dedicated local password when the installer opens /etc/cdi.toml. Use the s
 
 ## Current baseline
 
-Hardware tests confirmed SLIP login, POP3 connection interception, DNS, HTTP, the simplified example page and the FrogFind homepage with its logo. The gateway supports FrogFind search and reading, plus direct access to selected sites. Real mailbox retrieval and the alternative PPP service still need hardware verification. Mixmin reading works on CD-i hardware. [Optional public Usenet posting](pi/README.md#optional-public-posting) is disabled by default and awaits hardware verification. SMTP is not implemented.
+| Feature | Confirmed on Issue 02 hardware |
+| --- | --- |
+| Dial-up and web | SLIP login, DNS, HTTP, the simplified example page and FrogFind homepage with its logo |
+| Usenet | Reading from Mixmin and [posting](pi/README.md#optional-public-posting) to `misc.test` |
+| [Email](pi/README.md#4-enable-real-mail-and-web-access) | New mail notification, reading, composing, replying and server-side deletion with eclipso |
+
+**Upgrading from an earlier version?** Bin and sync can now permanently delete messages from the POP3 server. [SMTP sending](pi/README.md#sending-email) is enabled by setting `smtp_host` in the existing `[mail]` section.
+
+Issue 02 can still display **letter truncated**, even on short messages. Check webmail for the complete text. The alternative PPP service still needs hardware verification.
 
 [FrogFind](https://frogfind.com/about) was built by [Action Retro](https://youtube.com/ActionRetro), with the logo by [Mac84](https://www.youtube.com/mac84) and search powered by DuckDuckGo. Modem handling was informed by [DreamPi](https://github.com/Kazade/dreampi). The gateway fetches the logo at runtime.
 

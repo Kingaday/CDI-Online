@@ -82,8 +82,9 @@ The gateway source is under `pi/` in the repository. The ZIP contains the conten
 |---|---|---|
 | `cdi.service` | `/etc/systemd/system/cdi.service` | Active SLIP service, privileges, startup, cleanup and retry. |
 | `network` | `/opt/cdi/network` | Shell script for the virtual interface, addresses, NAT and firewall. Tracks the active mode in `/run/cdi-gateway.active`. |
+| `mail.py` | `/opt/cdi/mail.py` | POP3 authentication, TLS connection, listing, previews, retrieval and MIME conversion. Blocks message deletion. |
 | `news.py` | `/opt/cdi/news.py` | Group picker, NNTP bridge and live reader check. |
-| `gateway.py` | `/opt/cdi/gateway.py` | Main process, DNS, HTTP, FrogFind, mail, upstream fetches and browser tests. |
+| `gateway.py` | `/opt/cdi/gateway.py` | Main process, DNS, HTTP, FrogFind, upstream fetches and browser tests. |
 | `dial.py` | `/opt/cdi/dial.py` | Serial modem control, prompts, local authentication, SLIP framing, TUN exchange and timestamped events. |
 | `tone.py` | `/opt/cdi/tone.py` | Voice-mode dial tone and keypad digit detection. |
 | `example.toml` | Copied to `/etc/cdi.toml` | Configuration template. The installed file holds actual settings. Protect any real mailbox credentials. |
@@ -92,6 +93,7 @@ The gateway source is under `pi/` in the repository. The ZIP contains the conten
 | `ppp_call.py` | `/opt/cdi/ppp_call.py` | Experimental Dutch login and handoff to Linux pppd. Launches the application listeners separately as `cdi`. |
 | `setup.sh` | Installer folder only | Fresh installation, dependencies, tests, service account, file copies and preflight. |
 | `aberdeen.py` | Installer folder only | Optional migration of installed local login values using the template ID and a prompted password. Preserves modem and mail settings. |
+| `test_mail.py` | Installer folder only | Simulated POP3 and message formatting tests. |
 | `test_gateway.py` | Installer folder only | Simulated protocol and routing tests. Run `python3 -m unittest -v` from the package directory. |
 | `README.md` | Installer folder only | Setup, operating instructions and troubleshooting. |
 | `ARCHITECTURE.md` | Installer folder only | This guide. |
@@ -102,7 +104,6 @@ The gateway source is under `pi/` in the repository. The ZIP contains the conten
 |---|---|
 | `main`, `Private`, `TCP`, `UDP` | Listener lifecycle, address binding and allowed player address. |
 | `addresses`, `answer`, `DNS` | Local hostname table and DNS packet handling. |
-| `mailbox`, `pop_session`, `Mail` | Local authentication and optional upstream mailbox. Supports listing, previews and retrieval. Blocks deletion. |
 | `Web.do_GET` | Maps an incoming destination and path to the homepage, logo, reader, diagnostics or a configured site. |
 | `FROG_START`, `frog_logo` | Homepage layout, links, credits and GIF caching. |
 | `frog_query`, `frog_link`, `frog_request` | Search terms, URLs, accepted result destinations and FrogFind requests. |

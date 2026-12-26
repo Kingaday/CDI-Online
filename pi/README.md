@@ -55,7 +55,7 @@ Use a dedicated Pi with no conflicting 10.77.0.1 or 10.77.0.2 address, cdi0 inte
 sudo adduser --system --group --no-create-home cdi
 sudo adduser cdi dialout
 sudo install -d -m 755 /opt/cdi
-sudo install -m 644 gateway.py news.py dial.py tone.py ppp_call.py preflight.py /opt/cdi/
+sudo install -m 644 gateway.py mail.py news.py dial.py tone.py ppp_call.py preflight.py /opt/cdi/
 sudo install -m 755 network /opt/cdi/
 sudo install -m 644 cdi.service cdi-ppp.service /etc/systemd/system/
 sudo test -e /etc/cdi.toml || sudo install -o root -g cdi -m 640 example.toml /etc/cdi.toml
@@ -85,11 +85,11 @@ Open http://10.77.0.1/ or http://www.cd-online.co.uk/ on the player. Both open t
 
 ## Usenet settings
 
-For an existing Aberdeen installation, copy gateway.py, news.py and network from this directory into the Pi login home directory. Before restarting, use `sudoedit /etc/cdi.toml` to copy the complete [news section from example.toml](example.toml) into your installed configuration. Replace only the news section if it already exists. Keep your modem, login and mail settings. Between calls, run the following on the Pi.
+For an existing Aberdeen installation, copy gateway.py, mail.py, news.py and network from this directory into the Pi login home directory. Before restarting, use `sudoedit /etc/cdi.toml` to copy the complete [news section from example.toml](example.toml) into your installed configuration. Replace only the news section if it already exists. Keep your modem, login and mail settings. Between calls, run the following on the Pi.
 
 ```sh
 cd ~
-sudo install -m 644 news.py gateway.py /opt/cdi/ &&
+sudo install -m 644 mail.py news.py gateway.py /opt/cdi/ &&
 sudo install -m 755 network /opt/cdi/ &&
 sudo systemctl restart cdi.service
 sudo journalctl -fu cdi.service
@@ -113,7 +113,7 @@ Choose **Usenet newsgroups** on the homepage or open http://10.77.0.1/news.htm. 
 
 ### Optional public posting
 
-Update both `news.py` and `gateway.py` together. In `sudoedit /etc/cdi.toml`, edit only the post_as line in the existing [news] section. Use an address you are willing to publish. Set `post_as = ""` for read-only access.
+Keep `gateway.py`, `mail.py` and `news.py` together in the installed directory. In `sudoedit /etc/cdi.toml`, edit only the post_as line in the existing [news] section. Use an address you are willing to publish. Set `post_as = ""` for read-only access.
 
 ```toml
 post_as = "reader@example.invalid"

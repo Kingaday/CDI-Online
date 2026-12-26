@@ -1,17 +1,12 @@
 """Private CD-i gateway for Python 3.11+ on Linux."""
 import argparse
 import datetime
-from email import policy
-from email.errors import MessageError
-from email.parser import BytesParser
 import gzip
 import io
-from itertools import islice
 from urllib.parse import urljoin, urlsplit, parse_qs, urlencode, quote
 from collections import OrderedDict
 import sys
 import contextlib
-import hmac
 import html
 from html.parser import HTMLParser
 import re
@@ -19,8 +14,6 @@ import secrets
 import http.client
 import http.server
 import ipaddress
-import poplib
-import quopri
 import socket
 import socketserver
 import ssl
@@ -29,6 +22,7 @@ import threading
 import tomllib
 
 import dial
+import mail
 import news
 
 PI = '10.77.0.1'
@@ -74,241 +68,6 @@ class DNS(socketserver.BaseRequestHandler):
         reply = answer(data, self.server.names)
         if reply:
             sock.sendto(reply, self.client_address)
-
-
-def mailbox(cfg, user, password):
-    mail = cfg['mail']
-    local_user = mail.get('local_user', cfg['local']['user'])
-    accepted = dial.matches(user, local_user) or hmac.compare_digest(user, ('h'+local_user).encode('ascii'))
-    if not accepted or not hmac.compare_digest(
-            password, mail.get('local_password', cfg['local']['password']).encode('ascii')):
-        raise PermissionError
-    if not mail['host']:
-        return None
-    remote = poplib.POP3_SSL(mail['host'], 995, timeout=15, context=ssl.create_default_context())
-    try:
-        remote.user(mail['user'])
-        remote.pass_(mail['password'])
-        return remote
-    except Exception:
-        remote.close()
-        raise
-
-
-def mail_for_player(lines, preview=None):
-    """Decode the inline plain-text part, including partial TOP responses."""
-    if b'' not in lines:
-        return lines
-    split = lines.index(b'')
-    if split + 1 == len(lines):
-        return lines
-    try:
-        msg = BytesParser(policy=policy.default).parsebytes(b'\r\n'.join(lines) + b'\r\n')
-        part = msg.get_body(preferencelist=('plain',))
-        if part is None:
-            dial.event('POP3 no inline plain text')
-            return lines
-        encoding = str(part.get('Content-Transfer-Encoding', '')).strip().lower()
-        payload = part.get_payload(decode=True)
-        if payload is None:
-            return lines
-        # Some messages still contain encoded line breaks after MIME parsing.
-        # Require repeated soft-wrapped newlines so literal "=0A" survives.
-        residual = len(re.findall(rb'(?im)=0A=\r?$', payload)) >= 2
-        if residual:
-            payload = quopri.decodestring(payload)
-        elif part is msg and encoding not in ('quoted-printable', 'base64'):
-            return lines
-        elif encoding not in ('', '7bit', '8bit', 'quoted-printable', 'base64'):
-            return lines
-        if residual:
-            try:
-                text = payload.decode('utf-8')
-            except UnicodeDecodeError:
-                text = payload.decode('latin-1')
-            dial.event('POP3 decoded residual quoted-printable')
-        else:
-            text = payload.decode(part.get_content_charset() or 'latin-1', errors='replace')
-    except (ValueError, LookupError, RecursionError, MessageError):
-        return lines
-
-    # Keep the original sender, subject and folded headers byte-for-byte.
-    result = []
-    skip = False
-    for row in lines[:split]:
-        if not row.startswith((b' ', b'\t')):
-            skip = row.partition(b':')[0].lower().startswith(b'content-')
-        if not skip:
-            result.append(row)
-    result.extend([b'Content-Type: text/plain; charset=iso-8859-1',
-                   b'Content-Transfer-Encoding: 8bit', b''])
-    body = text.replace('\r\n', '\n').replace('\r', '\n').replace('\x00', '').removesuffix('\n')
-    rows = body.encode('latin-1', errors='replace').split(b'\n')
-    # Decoding soft breaks can produce lines longer than the original POP3 wire lines.
-    chunks = (row[start:start + 998] for row in rows
-              for start in range(0, max(1, len(row)), 998))
-    result.extend(islice(chunks, preview))
-    return result
-
-
-# Issue 02 selects TOP n 60 instead of RETR when LIST reports >4096.
-PLAYER_MAIL_LIMIT = 4096
-
-
-def mail_size(lines):
-    return sum(len(row) + 2 for row in lines)
-
-
-def short_letter(remote, n, original_size):
-    """Only advertise a shorter size if the whole plain text fits."""
-    try:
-        lines = remote.top(n, 100)[1]
-        size = mail_size(lines)
-        if size > LIMIT or b'' not in lines:
-            return
-        if size != original_size:
-            # A partial TOP may contain a complete first alternative followed
-            # by HTML. Require its next MIME boundary before trusting the text.
-            msg = BytesParser(policy=policy.default).parsebytes(b'\r\n'.join(lines))
-            if msg.get_content_type() != 'multipart/alternative' or not msg.is_multipart():
-                return
-            parts = msg.get_payload()
-            if (len(parts) < 2 or parts[0].get_content_type() != 'text/plain'
-                    or msg.get_body(preferencelist=('plain',)) is not parts[0]):
-                return
-        rendered = mail_for_player(lines)
-        split = rendered.index(b'')
-        if rendered is lines:
-            msg = BytesParser(policy=policy.default).parsebytes(b'\r\n'.join(lines))
-            if msg.get_content_type() != 'text/plain':
-                return
-        # Modern transit and signature headers alone can exceed the player limit.
-        compact = []
-        keep = False
-        for row in rendered[:split]:
-            if not row.startswith((b' ', b'\t')):
-                keep = row.partition(b':')[0].lower() in (
-                    b'from', b'to', b'cc', b'reply-to', b'date', b'subject', b'message-id',
-                    b'in-reply-to', b'references', b'mime-version', b'content-type',
-                    b'content-transfer-encoding')
-            if keep:
-                compact.append(row)
-        compact.extend(rendered[split:])
-        if mail_size(compact) <= PLAYER_MAIL_LIMIT:
-            return compact
-    except (poplib.error_proto, ValueError, LookupError, RecursionError, MessageError):
-        return
-
-
-def pop_session(stream, write, cfg):
-    def send(data):
-        write(data+b'\r\n')
-    # Bound speculative TOP requests and keep compact copies for this login only.
-    letters = {}
-    checked = set()
-
-    def listed_size(n, size):
-        if (PLAYER_MAIL_LIMIT < size <= LIMIT and n not in checked and len(checked) < 8):
-            checked.add(n)
-            letter = short_letter(remote, n, size)
-            if letter is not None:
-                letters[n] = letter
-                dial.event('POP3 compact letter', size, 'to', mail_size(letter), 'bytes')
-        return mail_size(letters[n]) if n in letters else size
-
-    user = remote = None
-    ready = False
-    send(b'+OK CD-i')
-    try:
-        while True:
-            raw = stream.readline(513)
-            if not raw or len(raw) > 512 or not raw.endswith(b'\n'):
-                return
-            cmd, _, arg = raw.rstrip(b'\r\n').partition(b' ')
-            cmd = cmd.upper()
-            if cmd == b'QUIT':
-                send(b'+OK bye')
-                return
-            if not ready:
-                if cmd == b'USER' and arg:
-                    user = arg
-                    send(b'+OK')
-                elif cmd == b'PASS' and user:
-                    remote = mailbox(cfg, user, arg)
-                    ready = True
-                    send(b'+OK')
-                else:
-                    send(b'-ERR login required')
-                continue
-            if cmd == b'STAT':
-                count, total = remote.stat() if remote else (0,0)
-                send(b'+OK %d %d' % (count,total))
-            elif cmd == b'LIST' and not arg:
-                lines = remote.list()[1] if remote else []
-                send(b'+OK %d messages' % len(lines))
-                for item in lines:
-                    n, size = map(int, item.split()[:2])
-                    send(b'%d %d' % (n, listed_size(n, size)))
-                send(b'.')
-            elif cmd in (b'TOP',b'RETR',b'LIST') and remote:
-                args = arg.split()
-                if len(args) != (2 if cmd == b'TOP' else 1) or not all(a.isdigit() for a in args):
-                    send(b'-ERR arguments')
-                    continue
-                n = int(args[0])
-                if not n:
-                    send(b'-ERR number')
-                    continue
-                original = int(remote.list(n).split()[2]) if n not in letters else 0
-                if cmd == b'LIST':
-                    send(b'+OK %d %d' % (n, listed_size(n, original)))
-                    continue
-                preview = None
-                if n in letters:
-                    lines = letters[n]
-                    if cmd == b'TOP':
-                        lines = lines[:lines.index(b'') + 1 + min(int(args[1]), 100)]
-                elif cmd == b'TOP':
-                    preview = min(int(args[1]), 100)
-                    lines = remote.top(n, preview)[1]
-                elif original <= LIMIT:
-                    lines = remote.retr(n)[1]
-                else:
-                    send(b'-ERR message too large')
-                    continue
-                if mail_size(lines) > LIMIT:
-                    send(b'-ERR message too large')
-                    continue
-                if n not in letters:
-                    lines = mail_for_player(lines, preview)
-                size = mail_size(lines)
-                if size > LIMIT:
-                    send(b'-ERR message too large')
-                    continue
-                markers = sum(b'=0A=' in row.upper() for row in lines)
-                dial.event('POP3', cmd.decode('ascii'), size, 'bytes, encoded line markers:', markers)
-                send(b'+OK %d octets' % size)
-                for s in lines:
-                    send(b'.'+s if s.startswith(b'.') else s)
-                send(b'.')
-            elif cmd in (b'NOOP', b'RSET'):
-                send(b'+OK')
-            else:
-                send(b'-ERR read only or unavailable')
-    except (OSError, ValueError, poplib.error_proto) as err:
-        dial.event('Mailbox error', type(err).__name__)
-        send(b'-ERR mailbox unavailable')
-    finally:
-        if remote:
-            remote.close()  # never commit deletions
-
-
-class Mail(socketserver.StreamRequestHandler):
-    timeout = 90
-
-    def handle(self):
-        dial.event('POP3 connection')
-        pop_session(self.rfile, self.wfile.write, self.server.cfg)
 
 
 class WebError(ValueError):
@@ -768,7 +527,7 @@ def main():
     if cfg['local']['password'] in ('','CHANGE_ME') or not cfg['local']['user']:
         parser.error('Set local user and password')
     with contextlib.ExitStack() as stack:
-        for cls, port, handler in [(UDP,1053,DNS),(TCP,8110,Mail),(TCP,8119,news.News),(TCP,8080,Web)]:
+        for cls, port, handler in [(UDP,1053,DNS),(TCP,8110,mail.Mail),(TCP,8119,news.News),(TCP,8080,Web)]:
             srv = stack.enter_context(cls((PI,port),handler,bind_and_activate=False))
             srv.news = news_settings
             srv.freebind = args.serve

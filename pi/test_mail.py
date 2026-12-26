@@ -1,0 +1,123 @@
+"""POP3 sessions and CD-i message rendering, using simulated mailboxes."""
+import io
+import unittest
+from unittest.mock import Mock, patch
+
+import mail
+
+
+class MailSessionTests(unittest.TestCase):
+    def test_mail(self):
+        cfg = {
+            'local': {'user': '12345', 'password': 'local'},
+            'mail': {'host': 'pop.example.org', 'user': 'remote', 'password': 'secret'},
+        }
+        with patch('mail.poplib.POP3_SSL') as tls:
+            m = tls.return_value
+            m.stat.return_value = (1,35)
+            m.list.return_value = b'+OK 1 35'
+            m.top.return_value = m.retr.return_value = (b'+OK',[b'.dot'],6)
+            output = io.BytesIO()
+            mail.pop_session(io.BytesIO(b'USER cdo12345\r\nPASS local\r\nSTAT\r\nTOP 1 60\r\nRETR 1\r\nDELE 1\r\nQUIT\r\n'),output.write, cfg)
+            m.pass_.assert_called_once_with('secret')
+            m.dele.assert_not_called()
+            self.assertEqual(output.getvalue().count(b'..dot\r\n'),2)
+            self.assertIn(b'-ERR read only', output.getvalue())
+            self.assertNotIn(b'secret',output.getvalue())
+
+
+class MailRenderingTests(unittest.TestCase):
+    def test_eclipso_style_preview_and_full(self):
+        rows = [b'From: user@example.org', b'Subject: Test', b'Content-Type: text/plain;',
+                b' charset=utf-8', b'Content-Transfer-Encoding: quoted-printable', b'',
+                b'Hello=0A=', b'caf=C3=A9=0A=', b'.dot=3D']
+        with patch('mail.mailbox') as mailbox:
+            remote = mailbox.return_value
+            remote.list.return_value = b'+OK 1 200'
+            remote.top.return_value = remote.retr.return_value = (b'+OK', rows, 200)
+            output = io.BytesIO()
+            mail.pop_session(io.BytesIO(b'USER u\r\nPASS p\r\nTOP 1 2\r\nRETR 1\r\nQUIT\r\n'),
+                          output.write, {})
+            data = output.getvalue()
+            self.assertEqual(data.count(b'From: user@example.org\r\nSubject: Test'), 2)
+            self.assertEqual(data.count(b'Hello\r\ncaf\xe9\r\n'), 2)
+            self.assertEqual(data.count(b'..dot=\r\n'), 1)
+            self.assertNotIn(b'=0A', data)
+            self.assertNotIn(b'quoted-printable', data)
+            remote.top.assert_called_once_with(1, 2)
+
+    def test_partial_multipart_preview(self):
+        rows = [b'Content-Type: multipart/alternative; boundary=xyz', b'', b'--xyz',
+                b'Content-Type: text/plain', b'Content-Transfer-Encoding: quoted-printable',
+                b'', b'one=0A=', b'two=0A=']
+        self.assertEqual(mail.mail_for_player(rows)[-2:], [b'one', b'two'])
+        rows += [b'--xyz', b'Content-Type: text/html', b'', b'<b>Duplicate</b>', b'--xyz--']
+        self.assertEqual(mail.mail_for_player(rows)[-2:], [b'one', b'two'])
+
+    def test_unencoded_literal_or_unknown_charset(self):
+        rows = [b'Subject: Literal', b'', b'Keep =0A=']
+        self.assertEqual(mail.mail_for_player(rows), rows)
+        rows[:0] = [b'Content-Type: text/plain; charset=unknown123',
+                    b'Content-Transfer-Encoding: quoted-printable']
+        self.assertEqual(mail.mail_for_player(rows), rows)
+
+    def test_photographed_line_breaks_and_accents(self):
+        rows = [b'This is line number one.=0A=', b'This is line number two.=0A=',
+                b'=0A=', b'Testing accents: caf=E9, Belgi=EB, r=E9sum=E9.=0A=',
+                b'=0A=', b'Greetings!=']
+        expected = [b'This is line number one.', b'This is line number two.', b'',
+                    b'Testing accents: caf\xe9, Belgi\xeb, r\xe9sum\xe9.', b'', b'Greetings!']
+        for cte in (b'8bit', b'quoted-printable', b'base64'):
+            import base64
+            wire = rows
+            if cte == b'base64':
+                wire = [base64.b64encode(b'\r\n'.join(rows) + b'\r\n')]
+            headers = [b'Subject: Test', b'Content-Transfer-Encoding: ' + cte, b'']
+            result = mail.mail_for_player(headers + wire)
+            self.assertEqual(result[result.index(b'') + 1:], expected)
+            self.assertEqual(mail.mail_for_player(headers + wire, 2)[-2:], expected[:2])
+
+    def test_no_decoding_of_header_or_lone_marker(self):
+        rows = [b'Subject: =0A=', b'', b'Literal =0A=', b'Keep =E9']
+        self.assertEqual(mail.mail_for_player(rows), rows)
+
+    def test_short_letter_list_and_retr_agree(self):
+        rows = [b'From: Test', b'Subject: Hello', b'X-Transit: hidden', b' folded',
+                b'Content-Type: multipart/alternative; boundary=xyz', b'', b'--xyz',
+                b'Content-Type: text/plain', b'Content-Transfer-Encoding: quoted-printable',
+                b'', b'Greetings from Belgium.', b'--xyz', b'Content-Type: text/html', b'', b'<html>']
+        with patch('mail.mailbox') as mailbox:
+            remote = mailbox.return_value
+            remote.list.return_value = (b'+OK', [b'1 45126'], 9)
+            remote.top.return_value = (b'+OK', rows, 0)
+            output = io.BytesIO()
+            mail.pop_session(io.BytesIO(b'USER u\r\nPASS p\r\nLIST\r\nLIST 1\r\nRETR 1\r\nQUIT\r\n'),
+                          output.write, {})
+            data = output.getvalue()
+            letter = data.split(b' octets\r\n')[1].split(b'\r\n.\r\n')[0] + b'\r\n'
+            self.assertLessEqual(len(letter), 4096)
+            self.assertEqual(data.count(b'1 %d\r\n' % len(letter)), 2)
+            self.assertIn(b'Greetings from Belgium.', letter)
+            self.assertNotIn(b'folded', letter)
+            self.assertNotIn(b'html', letter)
+            remote.top.assert_called_once_with(1, 100)
+            remote.retr.assert_not_called()
+
+    def test_short_letter_requires_complete_body(self):
+        remote = Mock()
+        rows = [b'Subject: Test', b'', b'partial']
+        remote.top.return_value = (b'+OK', rows, 0)
+        self.assertIsNone(mail.short_letter(remote, 1, 5000))
+        rows = [b'Received: ' + b'x' * 800] * 6 + rows
+        remote.top.return_value = (b'+OK', rows, 0)
+        self.assertEqual(mail.short_letter(remote, 1, mail.mail_size(rows)), rows[-3:])
+        rows += [b'y' * 800] * 6
+        self.assertIsNone(mail.short_letter(remote, 1, mail.mail_size(rows)))
+
+    def test_base64_body(self):
+        rows = [b'Content-Transfer-Encoding: base64', b'', b'SGVsbG8K']
+        self.assertEqual(mail.mail_for_player(rows)[-1], b'Hello')
+
+
+if __name__ == '__main__':
+    unittest.main()

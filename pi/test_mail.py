@@ -1,8 +1,7 @@
 """SMTP and POP3 sessions and CD-i message rendering, using simulated mailboxes."""
 import io
-import tempfile
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, call, patch
 
 import mail
 
@@ -21,50 +20,57 @@ class MailSessionTests(unittest.TestCase):
             output = io.BytesIO()
             mail.pop_session(io.BytesIO(b'USER cdo12345\r\nPASS local\r\nSTAT\r\nTOP 1 60\r\nRETR 1\r\nDELE 1\r\nQUIT\r\n'),output.write, cfg)
             m.pass_.assert_called_once_with('secret')
-            m.dele.assert_not_called()
+            m.dele.assert_called_once_with(1)
+            m.quit.assert_called_once_with()
             self.assertEqual(output.getvalue().count(b'..dot\r\n'),2)
-            self.assertIn(b'-ERR read only', output.getvalue())
+            self.assertNotIn(b'-ERR', output.getvalue())
             self.assertNotIn(b'secret',output.getvalue())
 
 
-class LocalBinTests(unittest.TestCase):
+class ServerDeletionTests(unittest.TestCase):
     def setUp(self):
-        folder = tempfile.TemporaryDirectory()
-        self.addCleanup(folder.cleanup)
-        self.cfg = {'mail': {'host': 'pop.example.org', 'user': 'test',
-                             'bin_file': folder.name + '/bin.sqlite'}}
         self.remote = Mock()
-        self.remote.uidl.return_value = (b'+OK', [b'1 first', b'2 second'], 0)
-        self.remote.list.return_value = (b'+OK', [b'1 100', b'2 200'], 0)
-        self.remote.retr.return_value = (b'+OK', [b'Subject: second', b'', b'Hi'], 0)
 
     def exchange(self, commands):
         output = io.BytesIO()
         with patch('mail.mailbox', return_value=self.remote):
-            mail.pop_session(io.BytesIO(b'USER u\r\nPASS p\r\n' + commands), output.write, self.cfg)
-        self.remote.dele.assert_not_called()
-        self.remote.quit.assert_not_called()
+            mail.pop_session(io.BytesIO(b'USER u\r\nPASS p\r\n' + commands), output.write, {})
         return output.getvalue()
 
-    def test_persistence_mapping_and_account_isolation(self):
-        first = self.exchange(b'DELE 1\r\nDELE 1\r\nSTAT\r\nQUIT\r\n')
-        self.assertIn(b'-ERR unavailable\r\n+OK 1 200', first)
-        second = self.exchange(b'LIST\r\nRETR 1\r\nQUIT\r\n')
-        self.assertIn(b'1 200\r\n.\r\n', second)
-        self.remote.retr.assert_called_once_with(2)
-        self.remote.uidl.return_value = (b'+OK', [b'1 second', b'2 first'], 0)
-        self.assertIn(b'+OK 1 100', self.exchange(b'STAT\r\nQUIT\r\n'))
-        self.cfg['mail']['user'] = 'another'
-        self.assertIn(b'+OK 2 300', self.exchange(b'STAT\r\nQUIT\r\n'))
+    def test_multiple_deletions_commit_only_on_quit(self):
+        result = self.exchange(b'DELE 3\r\nDELE 1\r\nQUIT\r\n')
+        self.assertTrue(result.endswith(b'+OK\r\n+OK\r\n+OK bye\r\n'))
+        self.assertEqual(self.remote.method_calls, [call.dele(3), call.dele(1), call.quit()])
 
-    def test_reset_and_disconnect(self):
-        self.exchange(b'DELE 1\r\n')
-        self.exchange(b'DELE 2\r\nRSET\r\nQUIT\r\n')
-        self.assertIn(b'+OK 2 300', self.exchange(b'STAT\r\nQUIT\r\n'))
+    def test_disconnect_without_quit(self):
+        self.exchange(b'DELE 2\r\n')
+        self.assertEqual(self.remote.method_calls, [call.dele(2), call.close()])
 
-    def test_uidl_unsupported(self):
-        self.remote.uidl.side_effect = mail.poplib.error_proto('unsupported')
-        self.assertIn(b'-ERR unavailable', self.exchange(b'DELE 1\r\nQUIT\r\n'))
+    def test_reset_restores_access(self):
+        self.remote.list.return_value = b'+OK 1 200'
+        result = self.exchange(b'DELE 1\r\nLIST 1\r\nRSET\r\nLIST 1\r\nQUIT\r\n')
+        self.assertIn(b'-ERR number\r\n+OK\r\n+OK 1 200', result)
+        self.assertEqual(self.remote.method_calls, [call.dele(1), call.rset(), call.list(1), call.close()])
+
+    def test_bad_numbers_and_duplicates(self):
+        result = self.exchange(b'DELE 0\r\nDELE -2\r\nDELE 1 2\r\nDELE 1\r\nDELE 1\r\nQUIT bad\r\n')
+        self.assertEqual(result.count(b'-ERR'), 5)
+        self.remote.dele.assert_called_once_with(1)
+        self.remote.quit.assert_not_called()
+
+    def test_provider_rejection(self):
+        self.remote.dele.side_effect = mail.poplib.error_proto('refused')
+        result = self.exchange(b'DELE 2\r\nQUIT\r\n')
+        self.assertIn(b'-ERR deletion refused', result)
+        self.remote.quit.assert_not_called()
+
+    def test_no_success_or_retry_on_lost_confirmation(self):
+        self.remote.quit.side_effect = OSError('disconnected')
+        result = self.exchange(b'DELE 1\r\nQUIT\r\n')
+        self.assertIn(b'-ERR deletion not confirmed', result)
+        self.assertNotIn(b'+OK bye', result)
+        self.remote.quit.assert_called_once_with()
+        self.remote.dele.assert_called_once_with(1)
 
 
 class MailRenderingTests(unittest.TestCase):

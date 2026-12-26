@@ -1,5 +1,4 @@
 """POP3 and SMTP bridge for CD-Online. The gateway supplies the installed configuration."""
-from contextlib import closing
 from email import policy
 from email.errors import MessageError
 from email.message import EmailMessage
@@ -12,7 +11,6 @@ import quopri
 import re
 import smtplib
 import socketserver
-import sqlite3
 import ssl
 
 import dial
@@ -195,81 +193,13 @@ def short_letter(remote, n, original_size):
         return
 
 
-class LocalBin:
-    """Map player numbers to provider numbers. Never send DELE upstream."""
-
-    def __init__(self, remote, settings):
-        self.remote = remote
-        self.path = settings['bin_file']
-        self.account = (settings['host'], settings['user'])
-        self.pending = set()
-        # POP3 numbers can change across sessions. Store only provider UIDLs.
-        uids = {}
-        try:
-            for row in remote.uidl()[1]:
-                number, uid = row.split()
-                uids[int(number)] = uid
-        except poplib.error_proto:
-            dial.event('POP3 local Bin unavailable: provider lacks UIDL')
-        with closing(sqlite3.connect(self.path)) as db:
-            db.execute('CREATE TABLE IF NOT EXISTS hidden '
-                       '(host TEXT, account TEXT, uid BLOB, PRIMARY KEY(host,account,uid))')
-            hidden = {row[0] for row in db.execute(
-                'SELECT uid FROM hidden WHERE host=? AND account=?', self.account)}
-        sizes = dict(tuple(map(int, row.split()[:2])) for row in remote.list()[1])
-        if not uids and hidden and sizes:
-            raise ValueError('Cannot safely map hidden messages')
-        if uids and (uids.keys() != sizes.keys() or len(set(uids.values())) != len(uids)):
-            raise ValueError('Inconsistent UIDL listing')
-        self.rows = {}
-        for number, size in sorted(sizes.items()):
-            uid = uids.get(number)
-            if uid not in hidden:
-                self.rows[len(self.rows) + 1] = (number, size, uid)
-        dial.event('POP3 local Bin visible', len(self.rows))
-
-    def visible(self, n):
-        return n in self.rows and n not in self.pending
-
-    def stat(self):
-        return (len(self.rows) - len(self.pending),
-                sum(row[1] for n, row in self.rows.items() if self.visible(n)))
-
-    def list(self, n=None):
-        if n is not None:
-            return b'+OK %d %d' % (n, self.rows[n][1])
-        return (b'+OK', [b'%d %d' % (key, row[1]) for key, row in self.rows.items()
-                         if self.visible(key)], 0)
-
-    def top(self, n, count):
-        return self.remote.top(self.rows[n][0], count)
-
-    def retr(self, n):
-        return self.remote.retr(self.rows[n][0])
-
-    def mark(self, n):
-        if not self.visible(n) or self.rows[n][2] is None:
-            return False
-        self.pending.add(n)
-        return True
-
-    def commit(self):
-        if self.pending:
-            with closing(sqlite3.connect(self.path)) as db, db:
-                db.executemany('INSERT OR IGNORE INTO hidden VALUES (?,?,?)',
-                               [(*self.account, self.rows[n][2]) for n in self.pending])
-            dial.event('POP3 local Bin hidden', len(self.pending))
-
-    def close(self):
-        self.remote.close()
-
-
 def pop_session(stream, write, cfg):
     def send(data):
         write(data+b'\r\n')
     # Bound speculative TOP requests and keep compact copies for this login only.
     letters = {}
     checked = set()
+    pending = set()
 
     def listed_size(n, size):
         if PLAYER_MAIL_LIMIT <= size <= LIMIT and n not in checked and len(checked) < 10:
@@ -291,8 +221,19 @@ def pop_session(stream, write, cfg):
             cmd, _, arg = raw.rstrip(b'\r\n').partition(b' ')
             cmd = cmd.upper()
             if cmd == b'QUIT':
-                if isinstance(remote, LocalBin):
-                    remote.commit()
+                if arg:
+                    send(b'-ERR arguments')
+                    continue
+                if pending:
+                    # Only an explicit player QUIT commits provider deletions.
+                    try:
+                        remote.quit()
+                    except (OSError, poplib.error_proto):
+                        dial.event('POP3 deletion outcome unknown, check webmail')
+                        send(b'-ERR deletion not confirmed')
+                        return
+                    remote = None  # poplib.quit() closed the connection
+                    dial.event('POP3 provider confirmed deletions', len(pending))
                 send(b'+OK bye')
                 return
             if not ready:
@@ -301,9 +242,6 @@ def pop_session(stream, write, cfg):
                     send(b'+OK')
                 elif cmd == b'PASS' and user:
                     remote = mailbox(cfg, user, arg)
-                    settings = cfg.get('mail', {})
-                    if remote and settings.get('bin_file'):
-                        remote = LocalBin(remote, settings)
                     ready = True
                     send(b'+OK')
                 else:
@@ -326,7 +264,7 @@ def pop_session(stream, write, cfg):
                     send(b'-ERR arguments')
                     continue
                 n = int(args[0])
-                if not n or (isinstance(remote, LocalBin) and not remote.visible(n)):
+                if not n or n in pending:
                     send(b'-ERR number')
                     continue
                 original = int(remote.list(n).split()[2]) if n not in letters else 0
@@ -364,27 +302,35 @@ def pop_session(stream, write, cfg):
                     send(b'.'+s if s.startswith(b'.') else s)
                 send(b'.')
             elif cmd == b'DELE':
-                if not isinstance(remote, LocalBin):
-                    dial.event('POP3 DELE blocked: local Bin disabled')
-                    send(b'-ERR read only')
-                elif arg.isdigit() and remote.mark(int(arg)):
-                    dial.event('POP3 DELE staged locally')
-                    send(b'+OK')
-                else:
-                    dial.event('POP3 DELE invalid number or UIDL unavailable')
-                    send(b'-ERR unavailable')
-            elif cmd in (b'NOOP', b'RSET'):
-                if cmd == b'RSET' and isinstance(remote, LocalBin):
-                    remote.pending.clear()
+                if not remote or not arg.isdigit() or not int(arg) or int(arg) in pending:
+                    send(b'-ERR invalid message number')
+                    continue
+                n = int(arg)
+                try:
+                    remote.dele(n)
+                except poplib.error_proto:
+                    dial.event('POP3 provider refused DELE')
+                    send(b'-ERR deletion refused')
+                    continue
+                pending.add(n)
+                dial.event('POP3 provider marked for deletion', len(pending))
+                send(b'+OK')
+            elif cmd == b'RSET' and not arg:
+                if pending:
+                    remote.rset()
+                    pending.clear()
+                    dial.event('POP3 deletions cancelled')
+                send(b'+OK')
+            elif cmd == b'NOOP':
                 send(b'+OK')
             else:
-                send(b'-ERR read only or unavailable')
-    except (OSError, ValueError, poplib.error_proto, sqlite3.Error) as err:
+                send(b'-ERR unsupported command')
+    except (OSError, ValueError, poplib.error_proto) as err:
         dial.event('Mailbox error', type(err).__name__)
         send(b'-ERR mailbox unavailable')
     finally:
         if remote:
-            remote.close()  # never commit deletions
+            remote.close()  # Disconnect without QUIT on errors or interrupted sync.
 
 
 class Mail(socketserver.StreamRequestHandler):

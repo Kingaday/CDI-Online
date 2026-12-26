@@ -141,24 +141,13 @@ From the installed folder run `sudo -u cdi python3 /opt/cdi/gateway.py /etc/cdi.
 
 ## 4. Enable real mail and web access
 
-For POP3 use a dedicated small mailbox with POP enabled. First check whether the provider removes or archives retrieved messages automatically. Edit /etc/cdi.toml on the Pi. Under [mail] set host to the provider's DNS name, user to its account name and password to a provider-approved app password. Keep those credentials off the CD-i. The Pi uses verified implicit TLS on 995 with USER/PASS. OAuth-only accounts require an additional adapter. If the player's local mail username differs, set local_user and local_password to the CD-i values. Remote deletion is blocked. See the optional local Bin below. The proxy decodes quoted-printable and base64 plain text for TOP and RETR. It prefers the inline plain-text part of multipart mail. HTML-only mail passes through unchanged. Characters outside Latin-1 become question marks in converted messages. It caps full-message retrieval at 256 KiB and player previews at 100 lines. A large mailbox or complex MIME can exceed the player's capabilities. On LIST, the Pi can request TOP previews for up to ten messages of at least 4096 bytes and within the retrieval limit. It keeps compact plain-text copies in memory for that POP3 session only. Longer or incomplete messages retain their original listing size. STAT reports visible messages with their original sizes.
+For POP3 use a dedicated small mailbox with POP enabled. First check whether the provider removes or archives retrieved messages automatically. Edit /etc/cdi.toml on the Pi. Under [mail] set host to the provider's DNS name, user to its account name and password to a provider-approved app password. Keep those credentials off the CD-i. The Pi uses verified implicit TLS on 995 with USER/PASS. OAuth-only accounts require an additional adapter. If the player's local mail username differs, set local_user and local_password to the CD-i values. Bin and sync can permanently delete messages from the provider. The proxy decodes quoted-printable and base64 plain text for TOP and RETR. It prefers the inline plain-text part of multipart mail. HTML-only mail passes through unchanged. Characters outside Latin-1 become question marks in converted messages. It caps full-message retrieval at 256 KiB and player previews at 100 lines. A large mailbox or complex MIME can exceed the player's capabilities. On LIST, the Pi can request TOP previews for up to ten messages of at least 4096 bytes and within the retrieval limit. It keeps compact plain-text copies in memory for that POP3 session only. Longer or incomplete messages retain their original listing size. STAT reports visible messages with their original sizes.
 
-### Optional local Bin
+### Deleting mail on the server
 
-The CD-i can hide messages on the Pi without deleting anything from your provider. This requires stable unique IDs (POP3 UIDL). Between calls create a private directory on the Pi and edit the existing configuration.
+The CD-i Bin acts on the real POP3 mailbox. No separate storage or configuration is required. Refresh the inbox before selecting a message, especially after an upgrade or after changing mail in webmail. POP3 numbers can change across sessions. For the first test use a disposable message and check the result in webmail.
 
-```sh
-sudo install -d -o cdi -g cdi -m 700 /var/lib/cdi
-sudoedit /etc/cdi.toml
-```
-
-Add the following line inside the existing `[mail]` section, then restart the service.
-
-```toml
-bin_file = "/var/lib/cdi/bin.sqlite"
-```
-
-The Pi stores the account name, host and hidden message IDs locally. It does not store message bodies or passwords in this database. Bin a disposable message and sync. Look for `POP3 DELE staged locally` and `POP3 local Bin hidden` after QUIT. RSET or a lost connection before QUIT cancels pending changes. With no UIDL support the gateway refuses to hide messages. Comment out bin_file and restart to show all messages again. Reusing the same database restores the hidden list.
+The Pi forwards each DELE to the provider and logs `POP3 provider marked for deletion`. A successful QUIT from the player commits pending deletions and the gateway logs `POP3 provider confirmed deletions`. RSET cancels the pending changes. If the player disconnects before QUIT, the Pi closes the provider connection without committing. If confirmation is lost after sending QUIT, check webmail before attempting another deletion. The gateway does not retry automatically. Do not rely on a recoverable Trash copy.
 
 ### Message display and replies
 

@@ -532,7 +532,7 @@ class Web(http.server.BaseHTTPRequestHandler):
         host = next((h for h in sites if self.server.names[h] == original), None)
         route = self.path.partition('?')[0].lower()
         if original in (PI, OLD) and route == '/news.htm':
-            kind, body = 'text/html', news.picker(self.path, news.sender(self.server.cfg))
+            kind, body = 'text/html', news.picker(self.path, self.server.news)
         elif original in (PI, OLD) and route == '/frog.gif':
             try:
                 kind, body = 'image/gif', frog_logo(self.server.frog)
@@ -618,6 +618,10 @@ def main():
     args = parser.parse_args()
     with open(args.config,'rb') as f:
         cfg = tomllib.load(f)
+    try:
+        news_settings = news.Settings.from_config(cfg)
+    except ValueError as err:
+        parser.error(str(err))
     if args.check_web:
         if args.check_web not in cfg['sites']:
             parser.error('Choose a hostname from [sites]')
@@ -629,6 +633,7 @@ def main():
     with contextlib.ExitStack() as stack:
         for cls, port, handler in [(UDP,1053,DNS),(TCP,8110,Mail),(TCP,8119,news.News),(TCP,8080,Web)]:
             srv = stack.enter_context(cls((PI,port),handler,bind_and_activate=False))
+            srv.news = news_settings
             srv.freebind = args.serve
             srv.server_bind()
             srv.server_activate()

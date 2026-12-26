@@ -1,5 +1,8 @@
-"""Issue 02 NNTP bridge to Mixmin with optional single-group posting."""
+"""Issue 02 NNTP bridge with optional single-group posting."""
 from contextlib import ExitStack, contextmanager
+from dataclasses import dataclass, replace
+from functools import partial
+import sys
 import re
 import socket
 import socketserver
@@ -8,29 +11,63 @@ from urllib.parse import parse_qs, urlsplit
 
 import dial
 
-HOST = 'news.mixmin.net'
-GROUP = re.compile(r'[A-Za-z0-9_+-]+(?:[.][A-Za-z0-9_+-]+)*')
-FAVORITES = ('rec.games.video.classic', 'comp.sys.amiga.misc', 'comp.sys.cbm', 'sci.astro')
-LIMIT = 128 * 1024
+@dataclass(frozen=True)
+class Settings:
+    # Fallbacks for installations predating the [news] section.
+    host: str = 'news.mixmin.net'
+    group: re.Pattern = re.compile(r'[A-Za-z0-9_+-]+(?:[.][A-Za-z0-9_+-]+)*')
+    favorites: tuple = ('rec.games.video.classic', 'comp.sys.amiga.misc', 'comp.sys.cbm', 'sci.astro')
+    limit: int = 128 * 1024
+    post_as: str = ''
+
+    def valid(self, name):
+        # Even a permissive configured expression must not allow HTML or NNTP injection.
+        return (isinstance(name, str) and len(name) <= 100
+                and re.fullmatch(r'[A-Za-z0-9_+.-]+', name) is not None
+                and self.group.fullmatch(name) is not None)
+
+    @classmethod
+    def from_config(cls, cfg):
+        options = cfg.get('news', {})
+        if not isinstance(options, dict):
+            raise ValueError('[news] must be a table')
+        host = options.get('host', cls.host)
+        if (not isinstance(host, str) or len(host) > 253 or
+                not all(re.fullmatch(r'[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?', label)
+                        for label in host.split('.'))):
+            raise ValueError('news.host must be a hostname without a scheme or port')
+        pattern = options.get('group', cls.group.pattern)
+        if not isinstance(pattern, str):
+            raise ValueError('news.group must be a regex string')
+        try:
+            group = re.compile(pattern)
+        except re.error as err:
+            raise ValueError(f'Invalid news.group regex: {err}') from err
+        limit = options.get('limit', cls.limit)
+        if type(limit) is not int or not 0 < limit < sys.maxsize:
+            raise ValueError('news.limit must be a positive byte count')
+        favorites = options.get('favorites', cls.favorites)
+        if not isinstance(favorites, (list, tuple)):
+            raise ValueError('news.favorites must be an array')
+        settings = cls(host, group, tuple(favorites), limit, sender(cfg))
+        if not all(settings.valid(name) for name in favorites):
+            raise ValueError('Each news.favorites entry must be a valid group matching news.group')
+        return settings
 
 
-def valid(name):
-    return len(name) <= 100 and GROUP.fullmatch(name) is not None
-
-
-def picker(path, post_as=''):
+def picker(path, settings=Settings()):
     name = parse_qs(urlsplit(path).query).get('group', [''])[0].strip()
-    groups = (name,) if valid(name) else FAVORITES
-    page = '<html><title>Usenet</title><body>Mixmin Usenet (read only)<p>'
-    if post_as:
-        page = '<html><title>Usenet</title><body>Mixmin Usenet (public posting)<p>'
-        if not name:
-            groups = ('misc.test',) + FAVORITES
-    if name and not valid(name):
+    groups = (name,) if settings.valid(name) else settings.favorites
+    if (settings.post_as and not name and settings.valid('misc.test')
+            and 'misc.test' not in groups):
+        groups = ('misc.test',) + groups
+    mode = 'public posting' if settings.post_as else 'read only'
+    page = f'<html><title>Usenet</title><body>Usenet ({mode})<p>'
+    if name and not settings.valid(name):
         page += 'Invalid group name.<br>'
     for group in groups:
         page += f'<a href="news:{group}">{group}</a>'
-        if post_as:
+        if settings.post_as:
             page += f' <a href="post:{group}">Post</a>'
         page += '<br>'
     page += ('<form method="GET" action="http://10.77.0.1/news.htm">'
@@ -57,16 +94,16 @@ def status_code(data):
 
 
 @contextmanager
-def mixmin():
-    dial.event('NNTP connecting to Mixmin')
+def connect_news(host):
+    dial.event('NNTP connecting to', host)
     with ExitStack() as stack:
         try:
             stage = 'TLS configuration'
             context = ssl.create_default_context()
-            stage = 'Mixmin TCP port 563'
-            tcp = stack.enter_context(socket.create_connection((HOST, 563), timeout=12))
-            stage = 'Mixmin TLS handshake'
-            tls = stack.enter_context(context.wrap_socket(tcp, server_hostname=HOST))
+            stage = 'NNTP TCP port 563'
+            tcp = stack.enter_context(socket.create_connection((host, 563), timeout=12))
+            stage = 'NNTP TLS handshake'
+            tls = stack.enter_context(context.wrap_socket(tcp, server_hostname=host))
         except OSError as err:
             raise OSError(f'{stage}: {err}') from err
         yield stack.enter_context(tls.makefile('rwb'))
@@ -79,7 +116,8 @@ def request(upstream, cmd, arg):
 
 
 class Reader:
-    def __init__(self, stack, connect):
+    def __init__(self, stack, connect, settings):
+        self.settings = settings
         self.stack = stack
         self.connect = connect
         self.upstream = None
@@ -91,10 +129,10 @@ class Reader:
             try:
                 if self.upstream is None:
                     self.upstream = self.stack.enter_context(self.connect())
-                    banner = status_code(line(self.upstream, 'Mixmin greeting'))
+                    banner = status_code(line(self.upstream, 'upstream greeting'))
                     if banner not in ('200', '201'):
-                        raise OSError(f'Mixmin greeting rejected (status {banner})')
-                    dial.event('NNTP Mixmin greeting', banner)
+                        raise OSError(f'upstream greeting rejected (status {banner})')
+                    dial.event('NNTP upstream greeting', banner)
                     if self.group and cmd != 'GROUP':
                         selected = request(self.upstream, 'GROUP', self.group)
                         if status_code(selected) != '211':
@@ -162,7 +200,7 @@ def post(client, write, reader, address):
         row = line(client, 'CD-i article', 1001)
         if row == b'.\r\n':
             break
-        if (len(data) + len(row) > LIMIT or not re.fullmatch(rb'[\t -~]*\r\n', row)
+        if (len(data) + len(row) > reader.settings.limit or not re.fullmatch(rb'[\t -~]*\r\n', row)
                 or row.startswith(b'.') and not row.startswith(b'..')):
             dial.event('NNTP POST rejected invalid text or size')
             write(b'441 Invalid or oversized article\r\n')
@@ -206,15 +244,17 @@ def post(client, write, reader, address):
     return True
 
 
-def session(client, write, connect=mixmin, post_as=''):
+def session(client, write, connect=None, settings=Settings()):
+    if connect is None:
+        connect = partial(connect_news, settings.host)
     with ExitStack() as stack:
-        serve(client, write, Reader(stack, connect), post_as)
+        serve(client, write, Reader(stack, connect, settings), settings.post_as)
 
 
 def serve(client, write, reader, post_as):
-    greeting = b'201 CD-i Mixmin reader (no posting)\r\n'
+    greeting = b'201 CD-i Usenet reader (no posting)\r\n'
     if post_as:
-        greeting = b'200 CD-i Mixmin posting enabled\r\n'
+        greeting = b'200 CD-i Usenet posting enabled\r\n'
     write(greeting)
     dial.event('NNTP local greeting sent')
     empty_range = None
@@ -240,7 +280,7 @@ def serve(client, write, reader, post_as):
             elif not post(client, write, reader, post_as):
                 return
             continue
-        if cmd == 'GROUP' and valid(arg):
+        if cmd == 'GROUP' and reader.settings.valid(arg):
             expected = b'211'
         elif cmd == 'ARTICLE' and re.fullmatch('[0-9]{1,10}', arg):
             expected = b'220'
@@ -273,6 +313,9 @@ def serve(client, write, reader, post_as):
             continue
         # Preserve wire dot stuffing. Never deliver half an article as a success.
         reply = bytearray(status)
+        if len(reply) > reader.settings.limit:
+            write(b'400 Response too large for CD-i\r\n')
+            return
         if cmd == 'GROUP':
             fields = status.split()[1:4]
             if len(fields) != 3 or not all(v.isdigit() and len(v) <= 10 for v in fields):
@@ -285,10 +328,10 @@ def serve(client, write, reader, post_as):
         else:
             rows = 0
             while True:
-                data = line(reader.upstream, f'{cmd} data after {len(reply)} bytes', LIMIT)
+                data = line(reader.upstream, f'{cmd} data after {len(reply)} bytes', reader.settings.limit)
                 reply.extend(data)
-                if len(reply) > LIMIT:
-                    dial.event('NNTP', cmd, 'exceeds response limit', LIMIT)
+                if len(reply) > reader.settings.limit:
+                    dial.event('NNTP', cmd, 'exceeds response limit', reader.settings.limit)
                     write(b'400 Response too large for CD-i\r\n')
                     return
                 if data == b'.\r\n':
@@ -305,7 +348,7 @@ class News(socketserver.StreamRequestHandler):
 
     def handle(self):
         try:
-            session(self.rfile, self.wfile.write, post_as=sender(getattr(self.server, 'cfg', {})))
+            session(self.rfile, self.wfile.write, settings=self.server.news)
         except OSError as err:
             dial.event('NNTP connection error', type(err).__name__, str(err))
             try:
@@ -314,13 +357,17 @@ class News(socketserver.StreamRequestHandler):
                 pass
 
 
-def check():
+def check(settings):
     """Exercise the actual handler without opening a listening port or modem."""
+    from types import SimpleNamespace
     import threading
+    if not settings.favorites:
+        raise SystemExit('Add a news.favorites entry to run the reader check')
+    service = SimpleNamespace(news=replace(settings, post_as=''))
     client, server = socket.socketpair()
     with client, server:
         client.settimeout(25)
-        worker = threading.Thread(target=News, args=(server, None, None), daemon=True)
+        worker = threading.Thread(target=News, args=(server, None, service), daemon=True)
         worker.start()
         with client.makefile('rb') as reader:
             def expect(code):
@@ -330,22 +377,31 @@ def check():
                 return status.split()
 
             expect(b'201')
-            client.sendall(b'GROUP rec.games.video.classic\r\n')
+            client.sendall(f'GROUP {settings.favorites[0]}\r\n'.encode('ascii'))
             high = int(expect(b'211')[3])
             client.sendall(f'XOVER {max(1, high-19)}-{high}\r\n'.encode())
             expect(b'224')
             article = None
-            for row in iter(lambda: line(reader, limit=LIMIT), b'.\r\n'):
+            for row in iter(lambda: line(reader, limit=settings.limit), b'.\r\n'):
                 article = int(row.split(b'\t')[0])
             if article is None:
                 raise SystemExit('No recent articles in range')
             client.sendall(f'ARTICLE {article}\r\n'.encode())
             expect(b'220')
-            size = sum(len(row) for row in iter(lambda: line(reader, limit=LIMIT), b'.\r\n'))
+            size = sum(len(row) for row in iter(lambda: line(reader, limit=settings.limit), b'.\r\n'))
             client.sendall(b'QUIT\r\n')
             expect(b'205')
-            print('Mixmin TLS OK, article received:', size, 'bytes')
+            print(settings.host, 'TLS OK, article received:', size, 'bytes')
 
 
 if __name__ == '__main__':
-    check()
+    import argparse
+    import tomllib
+    parser = argparse.ArgumentParser(description='Read-only Usenet check')
+    parser.add_argument('config', nargs='?', help='TOML file (otherwise use built-in defaults)')
+    args = parser.parse_args()
+    cfg = {}
+    if args.config:
+        with open(args.config, 'rb') as src:
+            cfg = tomllib.load(src)
+    check(Settings.from_config(cfg))

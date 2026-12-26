@@ -76,6 +76,18 @@ At 0x94A2 and 0x94B6, the PPP receiver dispatches IPCP (0x8021) and LCP (0xC021)
 
 The retired Pi experiment answered the Dutch login with “PPP enabled” because the prompt parser accepts the “abled” suffix. “Start PPP” appeared to trigger another protocol-selection response. The prototype handed the connected serial descriptor to Linux pppd and used an MTU and MRU of 576. Only simulated tests covered this path. The historical implementation is available at commit `10c186c` in `pi/ppp_call.py` and `pi/cdi-ppp.service`. The maintained gateway uses SLIP exclusively.
 
+## Issue 02 browser requests and URL lengths
+
+Static analysis of the hash-checked `cdi_app` gives three separate results. Offsets below are module offsets. These paths have not been boundary-tested on the physical player.
+
+| Path | Finding | Evidence |
+|---|---|---|
+| HTTP headers | The ordinary HTTP/1.0 GET sends User-Agent and Accept headers and omits Host. | At `0xF33E–0xF35A`, the builder uses the template at `0x5A52D` with header strings at `0x5A4DC` and `0x5A4F8`. At `0xF592–0xF5AA` the send path takes the length of that same buffer and passes it to the network routine. None of the six GET and POST templates through `0x5A65B` include Host. |
+| Goto text entry | 100 single-byte characters including the scheme, hostname, path and query as typed. | The pointer at `0x5E45A` references “Enter URL” at `0x32D8B`. Both dialogs (`0x3B9C0`, `0x3BB10`) pass 0x64. The editor sets its end limit to start + 100 at `0x33A32–0x33A3C`, skips insertion when the current end reaches that limit at `0x3350A–0x33512`, and writes the NUL after the last character at `0x335AC–0x335B8`. |
+| HTTP request target | The initial target copy retains up to 511 bytes plus a NUL. | At `0xF104–0xF126` the target and hostname are copied separately with size 0x200. The helper at `0x13F86` copies at most size minus one and terminates the result. The callback at `0xF0CA` passes the target to the request builder. See also the separate path and host arguments at `0x43572–0x4357E`. |
+
+A clicked HTML link can bypass the Goto editor. The target copy alone does not establish a maximum complete href length or guarantee that earlier parsing preserves 511 bytes. Keep the per-host DNS mapping for requests without Host. Short reader links serve a separate purpose, keeping long encoded URLs off the player.
+
 ## Newsgroups on Issue 02
 
 The built-in menu starts at NEWS/NEWSLIST.HTM. Recursively scanning the HTML files under NEWS finds 4,970 distinct news: targets. The top-level categories are alt, cdo, eunet, misc, rec, sci and uk. NEWS/CDO.HTM lists cdo.cdi, cdo.games, cdo.general and cdo.help. A link on the disc does not establish current server availability.

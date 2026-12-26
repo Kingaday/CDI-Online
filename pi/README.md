@@ -186,6 +186,14 @@ The gateway serves FrogFind by default for the CD-Online login homepage and the 
 
 The gateway sends submitted searches and reader URLs to [FrogFind](https://frogfind.com/) over HTTPS. Use only public URLs and ordinary searches. Keep passwords, private links and sensitive queries out of this form. FrogFind handles external pages. The Pi removes styles, images, scripts and forms from the returned results and keeps up to 2048 short link or page entries in memory per call. Some articles may exceed the size limit or be unavailable. Other configured website links still use the original direct routing.
 
+## Testing clickable URL length
+
+With the player connected, enter `http://10.77.0.1/url.htm` in Goto. Choose **50**, click **Test 50** and use **Next** to try longer links. Each screen contains only one long test link. These requests stay on the Pi and require no configuration changes.
+
+The result page and `sudo journalctl -fu cdi.service` report **PASS** for an exact match, **TRUNCATED** for a shorter prefix or **CHANGED** for any other difference. The link size includes the 16 characters in `http://10.77.0.1`. The logged path size excludes them. For example, 527 and 528 characters produce 511 and 512 path bytes.
+
+If the screen fails or the log stops at `URL test ready`, record the length and what happened. A missing request cannot establish where the player cut off the URL. Return to the menu or use a short address such as `http://10.77.0.1/url254.htm` to try any length from 50 through 528. Narrow the gap between the last pass and first failure using intermediate lengths and the neighboring links. Record these results separately from the [Goto editor limit](../RESEARCH.md#issue-02-browser-requests-and-url-lengths).
+
 ## Testing the Pi web connection without dialing
 
 For an optional direct test, add `"example.org" = "https"` under `[sites]` in `/etc/cdi.toml`. Existing site entries still work. For packet troubleshooting only, install tcpdump with `sudo apt install tcpdump`.

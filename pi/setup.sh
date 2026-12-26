@@ -22,7 +22,7 @@ sudo apt install python3-serial nftables iproute2 usbutils
 sudo adduser --system --group --no-create-home cdi
 sudo adduser cdi dialout
 sudo install -d -m 755 /opt/cdi
-sudo install -m 644 gateway.py mail.py news.py dial.py tone.py preflight.py /opt/cdi/
+sudo install -m 644 gateway.py web.py mail.py news.py dial.py tone.py preflight.py /opt/cdi/
 sudo install -m 755 network /opt/cdi/
 sudo install -m 644 cdi.service /etc/systemd/system/
 sudo install -o root -g cdi -m 640 example.toml /etc/cdi.toml

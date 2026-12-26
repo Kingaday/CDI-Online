@@ -24,7 +24,8 @@ Dell / Lenovo RD02-D400 USB voice modem
 │     ├─ TCP 119 → 8119   News → Mixmin over TLS            │
 │     ├─ TCP 80  → 8080   Homepage, FrogFind, direct sites  │
 │     └─ Echo to the old server → Linux ICMP reply          │
-│ gateway.py   Runs the listeners and web clients           │
+│ gateway.py   Runs the listeners and DNS                   │
+│ web.py       HTTP, FrogFind and direct sites              │
 └──────────────────────────┬─────────────────────────────────┘
                            ↕ Ethernet or Wi-Fi
          FrogFind · configured websites · optional mailbox
@@ -86,14 +87,17 @@ The gateway source is under `pi/` in the repository. The ZIP contains the conten
 | `network` | `/opt/cdi/network` | Shell script for the virtual interface, addresses, NAT and firewall. Records successful setup in `/run/cdi-gateway.active`. |
 | `mail.py` | `/opt/cdi/mail.py` | POP3 authentication, TLS connection, listing, previews, retrieval and MIME conversion. Forwards DELE to the provider, cancels with RSET and commits pending deletions on QUIT. Also handles outbound SMTP, sender replacement and TLS login. |
 | `news.py` | `/opt/cdi/news.py` | Group picker, NNTP bridge and live reader check. |
-| `gateway.py` | `/opt/cdi/gateway.py` | Main process, DNS, HTTP, FrogFind, upstream fetches and browser tests. |
+| `gateway.py` | `/opt/cdi/gateway.py` | Configuration, DNS, listener startup and modem handoff. |
+| `web.py` | `/opt/cdi/web.py` | HTTP, FrogFind, direct sites and upstream checks. |
 | `dial.py` | `/opt/cdi/dial.py` | Serial modem control, prompts, local authentication, SLIP framing, TUN exchange and timestamped events. |
 | `tone.py` | `/opt/cdi/tone.py` | Voice-mode dial tone and keypad digit detection. |
 | `example.toml` | Copied to `/etc/cdi.toml` | Configuration template. The installed file holds actual settings. Protect any real mailbox credentials. |
 | `preflight.py` | `/opt/cdi/preflight.py` | Checks local settings, TUN, routes and the serial port. Sends modem initialization commands. Run with the service stopped. |
 | `setup.sh` | Installer folder only | Fresh installation, dependencies, tests, service account, file copies and preflight. |
-| `test_mail.py` | Installer folder only | Simulated POP3, SMTP, MIME conversion and deletion tests. |
-| `test_gateway.py` | Installer folder only | Simulated protocol and routing tests. Run `python3 -m unittest -v` from the package directory. |
+| `tests/test_web.py` | Installer folder only | HTTP, FrogFind and upstream checks. |
+| `tests/test_news.py` | Installer folder only | NNTP reader and posting tests. |
+| `tests/test_mail.py` | Installer folder only | Simulated POP3, SMTP, MIME conversion and deletion tests. |
+| `tests/test_gateway.py` | Installer folder only | Simulated protocol and routing tests. Run `python3 -m unittest -v` from the package directory. |
 | `README.md` | Installer folder only | Setup, operating instructions and troubleshooting. |
 | `ARCHITECTURE.md` | Installer folder only | This guide. |
 
@@ -103,6 +107,11 @@ The gateway source is under `pi/` in the repository. The ZIP contains the conten
 |---|---|
 | `main`, `Private`, `TCP`, `UDP` | Listener lifecycle, address binding and allowed player address. |
 | `addresses`, `answer`, `DNS` | Local hostname table and DNS packet handling. |
+
+### Inside web.py
+
+| Where to look | What to change or inspect |
+|---|---|
 | `Web.do_GET` | Maps an incoming destination and path to the homepage, logo, reader or a configured site. |
 | `FROG_START`, `frog_logo` | Homepage layout, links, credits and GIF caching. |
 | `frog_query`, `frog_link`, `frog_request` | Search terms, URLs, accepted result destinations and FrogFind requests. |
@@ -114,8 +123,8 @@ The gateway source is under `pi/` in the repository. The ZIP contains the conten
 | File | Purpose |
 |---|---|
 | Issue 02 ISO | Original raw CD-i image used for analysis. The Pi does not mount it. |
-| `disc.py` | Reads the Issue 02 root directory and optionally extracts `cdi_app.bin`. |
-| `trace.py` | Checks the executable's hash, finds byte patterns and disassembles 68000 code using Capstone. |
+| `research/disc.py` | Reads the Issue 02 root directory and optionally extracts `cdi_app.bin`. |
+| `research/trace.py` | Checks the executable's hash, finds byte patterns and disassembles 68000 code using Capstone. |
 | Top-level `README.md` | Reverse-engineering notes, offsets and protocol evidence. |
 | `IMG_0467.MOV`, `IMG_6556.MOV` | Version 1 dialing footage and the later Version 2 browser test. Both recordings stay outside Git. |
 | `cdi-pi.zip` | Transfer package. No ISO, recordings or live Pi configuration required. |
@@ -128,7 +137,7 @@ The gateway source is under `pi/` in the repository. The ZIP contains the conten
 | Local subscriber ID and test password | `[local]` |
 | POP3 and optional SMTP provider settings | `[mail]` |
 | Direct hostnames and HTTP or HTTPS choice | `[sites]` |
-| Homepage, logo or search web layout | `/opt/cdi/gateway.py` |
+| Homepage, logo or search web layout | `/opt/cdi/web.py` |
 
 For persistent source changes, edit the Mac source and install the matching copy on the Pi. Restarting ends any active call. Reload systemd with `sudo systemctl daemon-reload` when changing a unit file.
 

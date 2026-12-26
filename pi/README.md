@@ -18,6 +18,18 @@ sh setup.sh
 
 The installer uses sudo for packages, the service account and system files. It prints serial ports before opening the editor. Set device to the Dell port, replace CHANGE_ME with a unique local password, keep user 12345 and leave the remote mail host empty. Save and exit. The preflight sends ATZ and the initialization string to the specified device. It leaves the service stopped. If a check fails, correct the settings with `sudoedit /etc/cdi.toml`, then rerun `sudo -u cdi /usr/bin/python3 /opt/cdi/preflight.py`. A successful probe confirms AT command handling only. Skip the manual installation below and go to section 3 for the SLIP call. Use the Aberdeen number 01224418025 only on the isolated link.
 
+## Updating a working SLIP installation with mail and news
+
+Extract the new ZIP into a fresh directory so older test files do not interfere with discovery. From that directory, run these commands between calls. Install `web.py` together with `gateway.py`. This preserves `/etc/cdi.toml`, including existing direct sites.
+
+```sh
+python3 -m unittest -v &&
+sudo systemctl stop cdi.service &&
+sudo install -m 755 network /opt/cdi/ &&
+sudo install -m 644 web.py mail.py news.py dial.py tone.py preflight.py gateway.py /opt/cdi/ &&
+sudo systemctl start cdi.service
+```
+
 ## 1. Check the physical link first
 
 For the [DreamPi hardware setup](https://dreamcastlive.net/dreampi-tutorial/), keep the USB voice modem and line voltage inducer. Start with a clean Raspberry Pi OS Lite card. The original DreamPi daemon and this service cannot share the serial device. The tutorial lists Dell/Lenovo RD02-D400. Check the actual model.
@@ -55,7 +67,7 @@ Use a dedicated Pi with no conflicting 10.77.0.1 or 10.77.0.2 address, cdi0 inte
 sudo adduser --system --group --no-create-home cdi
 sudo adduser cdi dialout
 sudo install -d -m 755 /opt/cdi
-sudo install -m 644 gateway.py mail.py news.py dial.py tone.py preflight.py /opt/cdi/
+sudo install -m 644 gateway.py web.py mail.py news.py dial.py tone.py preflight.py /opt/cdi/
 sudo install -m 755 network /opt/cdi/
 sudo install -m 644 cdi.service /etc/systemd/system/
 sudo test -e /etc/cdi.toml || sudo install -o root -g cdi -m 640 example.toml /etc/cdi.toml
@@ -85,11 +97,11 @@ Open http://10.77.0.1/ or http://www.cd-online.co.uk/ on the player. Both open t
 
 ## Usenet settings
 
-For an existing Aberdeen installation, copy gateway.py, mail.py, news.py and network from this directory into the Pi login home directory. Before restarting, use `sudoedit /etc/cdi.toml` to copy the complete [news section from example.toml](example.toml) into your installed configuration. Replace only the news section if it already exists. Keep your modem, login and mail settings. Between calls, run the following on the Pi.
+For an existing Aberdeen installation, copy gateway.py, web.py, mail.py, news.py and network from this directory into the Pi login home directory. Before restarting, use `sudoedit /etc/cdi.toml` to copy the complete [news section from example.toml](example.toml) into your installed configuration. Replace only the news section if it already exists. Keep your modem, login and mail settings. Between calls, run the following on the Pi.
 
 ```sh
 cd ~
-sudo install -m 644 mail.py news.py gateway.py /opt/cdi/ &&
+sudo install -m 644 mail.py news.py gateway.py web.py /opt/cdi/ &&
 sudo install -m 755 network /opt/cdi/ &&
 sudo systemctl restart cdi.service
 sudo journalctl -fu cdi.service
@@ -113,7 +125,7 @@ Choose **Usenet newsgroups** on the homepage or open http://10.77.0.1/news.htm. 
 
 ### Optional public posting
 
-Keep `gateway.py`, `mail.py` and `news.py` together in the installed directory. In `sudoedit /etc/cdi.toml`, edit only the post_as line in the existing [news] section. Use an address you are willing to publish. Set `post_as = ""` for read-only access.
+Keep `gateway.py`, `web.py`, `mail.py` and `news.py` together in the installed directory. In `sudoedit /etc/cdi.toml`, edit only the post_as line in the existing [news] section. Use an address you are willing to publish. Set `post_as = ""` for read-only access.
 
 ```toml
 post_as = "reader@example.invalid"
@@ -173,10 +185,10 @@ The CD-i stores only 60 characters of the sender and alters angle brackets. The 
 
 ### Sending email
 
-For an existing installation with working POP3 and Usenet, copy `mail.py`, `gateway.py` and `network` from the same revision to the Pi login directory. Between calls, run these commands on the Pi.
+For an existing installation with working POP3 and Usenet, copy `mail.py`, `gateway.py`, `web.py` and `network` from the same revision to the Pi login directory. Between calls, run these commands on the Pi.
 
 ```sh
-sudo install -m 644 ~/mail.py ~/gateway.py /opt/cdi/
+sudo install -m 644 ~/mail.py ~/gateway.py ~/web.py /opt/cdi/
 sudo install -m 755 ~/network /opt/cdi/
 sudoedit /etc/cdi.toml
 ```

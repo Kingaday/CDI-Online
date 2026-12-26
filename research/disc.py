@@ -23,9 +23,9 @@ def directory(lba):
         if name not in ('\0', '\1'):
             yield name, int.from_bytes(r[6:10], 'big'), int.from_bytes(r[14:18], 'big')
 
-images = list(Path(__file__).parent.glob('CD-Online - Issue 02*.iso'))
+images = list(Path(__file__).resolve().parents[1].glob('CD-Online - Issue 02*.iso'))
 if len(images) != 1:
-    raise SystemExit('Place one Issue 02 ISO beside disc.py')
+    raise SystemExit('Place one Issue 02 ISO in the repository root')
 image = images[0]
 if read(16, 8) != b'\x01CD-I \x01\x00' or read(2270, 2) != b',\0':
     raise SystemExit('Unexpected disc layout')

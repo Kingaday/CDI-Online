@@ -49,17 +49,17 @@ All offsets below are hexadecimal relative to the start of the extracted file.
 
 ## Reproduce
 
-Run beside the original ISO. It uses 2352-byte sectors with 2048 data bytes at offset 24. The root is at LBA 2270 and cdi_app at LBA 2840. The optional extraction creates a new file without overwriting an existing copy. Capstone is only needed for disassembly.
+Run from the repository root with the original ISO in that directory. It uses 2352-byte sectors with 2048 data bytes at offset 24. The root is at LBA 2270 and cdi_app at LBA 2840. The optional extraction creates a new file without overwriting an existing copy. Capstone is only needed for disassembly.
 
 ```sh
-python3 disc.py
-python3 disc.py --extract
-python3 trace.py refs c282d422 4eae702c
+python3 research/disc.py
+python3 research/disc.py --extract
+python3 research/trace.py refs c282d422 4eae702c
 python3 -m venv .venv
 .venv/bin/python -m pip install capstone==5.0.9
-.venv/bin/python trace.py 12caa 12cfc
-.venv/bin/python trace.py 9b46 9c2a
-.venv/bin/python trace.py 10766 10930
+.venv/bin/python research/trace.py 12caa 12cfc
+.venv/bin/python research/trace.py 9b46 9c2a
+.venv/bin/python research/trace.py 10766 10930
 ```
 
 Start disassembly on an instruction boundary. Embedded tables, data and unrelocated operands can look like instructions. Initialized data starts at file offset 0x59A0E mapped to A6+0x1116. For example, A6+0x702C maps to file 0x5F924, a JMP to 0x12CAA. No image changes were made. Tests used local simulated requests, without a physical CD-i or modem.

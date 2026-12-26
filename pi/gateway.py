@@ -1,21 +1,8 @@
 """Private CD-i gateway for Python 3.11+ on Linux."""
 import argparse
-import datetime
-import gzip
-import io
-from urllib.parse import urljoin, urlsplit, parse_qs, urlencode, quote
-from collections import OrderedDict
 import contextlib
-import html
-from html.parser import HTMLParser
-import re
-import secrets
-import http.client
-import http.server
-import ipaddress
 import socket
 import socketserver
-import ssl
 import struct
 import threading
 import tomllib
@@ -23,10 +10,9 @@ import tomllib
 import dial
 import mail
 import news
+import web
 
 PI = '10.77.0.1'
-OLD = '194.130.212.34'
-LIMIT = 256 * 1024
 
 
 def addresses(cfg):
@@ -69,354 +55,6 @@ class DNS(socketserver.BaseRequestHandler):
             sock.sendto(reply, self.client_address)
 
 
-class WebError(ValueError):
-    """Safe, bounded explanation to display on the player."""
-
-
-def web_reason(err):
-    if isinstance(err, WebError):
-        return str(err)
-    if isinstance(err, socket.gaierror):
-        return 'Pi DNS lookup failed'
-    if isinstance(err, ssl.SSLCertVerificationError):
-        return f'TLS certificate check failed (code {err.verify_code}). Check Pi clock and CA certificates'
-    if isinstance(err, ssl.SSLError):
-        return 'TLS handshake failed'
-    if isinstance(err, TimeoutError):
-        return 'Upstream connection timed out'
-    if isinstance(err, OSError):
-        return f'Pi network error (errno {err.errno})'
-    return 'Upstream protocol error (' + type(err).__name__ + ')'
-
-
-def fetch(host, scheme, path):
-    # Only the operator's configured origins. Keep hostname for Host and TLS SNI.
-    for _ in range(5):
-        addresses = socket.getaddrinfo(host, None, socket.AF_INET, socket.SOCK_STREAM)
-        ips = list(dict.fromkeys(item[4][0] for item in addresses))
-        public = [ip for ip in ips if ipaddress.IPv4Address(ip).is_global
-                  and not ipaddress.IPv4Address(ip).is_multicast]
-        if not public:
-            raise WebError('Pi DNS returned no public IPv4 address')
-
-        def connect(dest, timeout, source):
-            for ip in public[:2]:
-                try:
-                    return socket.create_connection((ip, dest[1]), timeout, source)
-                except OSError:
-                    if ip == public[:2][-1]:
-                        raise
-
-        cls = http.client.HTTPSConnection if scheme == 'https' else http.client.HTTPConnection
-        with contextlib.closing(cls(host, timeout=10)) as conn:
-            conn._create_connection = connect
-            conn.request('GET', path, headers={'Accept-Encoding':'gzip, identity', 'User-Agent':'CDiGateway/1'})
-            response = conn.getresponse()
-            status = response.status
-            if status in (301,302,303,307,308):
-                location = response.getheader('Location')
-                if not location:
-                    raise WebError('Redirect without a destination')
-                target = urlsplit(urljoin(f'{scheme}://{host}{path}', location))
-                if (target.hostname != host or target.username is not None
-                        or target.scheme not in (scheme,'https')
-                        or target.port not in (None, 443 if target.scheme == 'https' else 80)):
-                    raise WebError('Redirect outside configured site blocked')
-                scheme = target.scheme
-                path = (target.path or '/') + ('?' + target.query if target.query else '')
-                dial.event('Upstream redirect', host, status, scheme)
-                continue
-            if status != 200:
-                raise WebError(f'Website returned HTTP {status}')
-            kind = response.headers.get_content_type()
-            if kind not in ('text/html','text/plain','image/jpeg','image/gif'):
-                raise WebError('Unsupported page type')
-            encoding = response.getheader('Content-Encoding','identity').strip().lower()
-            body = response.read(LIMIT+1)
-            if len(body) > LIMIT:
-                raise WebError('Response exceeds 256 KiB')
-            if encoding == 'gzip':
-                import zlib
-                try:
-                    with gzip.GzipFile(fileobj=io.BytesIO(body)) as stream:
-                        body = stream.read(LIMIT+1)
-                except (OSError, EOFError, zlib.error):
-                    raise WebError('Invalid gzip response') from None
-                if len(body) > LIMIT:
-                    raise WebError('Decoded page exceeds 256 KiB')
-            elif encoding not in ('identity',''):
-                raise WebError('Unsupported response encoding')
-            return kind, body
-    raise WebError('Too many redirects')
-
-
-WEB_ERRORS = (OSError, ValueError, http.client.HTTPException)
-
-
-def check_web(host, scheme):
-    print('Pi UTC clock', datetime.datetime.now(datetime.timezone.utc).isoformat())
-    print('Testing', scheme, host)
-    try:
-        kind, body = fetch(host, scheme, '/')
-    except WEB_ERRORS as err:
-        print('FAILED', web_reason(err))
-        if isinstance(err, ssl.SSLCertVerificationError):
-            print(err.verify_message)
-        return 1
-    print('OK HTTP 200', kind, len(body), 'bytes')
-    return 0
-
-
-# The player only sees short local links. The Pi retains FrogFind's full
-# result paths in RAM for this call and performs no background crawling.
-FROG_HOME = 'http://10.77.0.1/frog.htm'
-FROG_NAV = '<a href="' + FROG_HOME + '">FrogFind</a>'
-FROG_START = b"""<html><title>FrogFind</title><body><center>
-<img src="http://10.77.0.1/frog.gif" width="174" height="80" alt="FrogFind!">
-<form method="GET" action="http://10.77.0.1/frog.htm">
-Search or enter a public URL:<br>
-<input type="text" name="q" size="24">
-<input type="submit" value="Go"></form>
-<a href="http://10.77.0.1/philips.htm">Philips CD-i search</a><br>
-<a href="http://10.77.0.1/news.htm">Usenet newsgroups</a>
-<p><a href="http://10.77.0.1/about.htm">About FrogFind</a><br>
-<small>Built by <a href="http://10.77.0.1/retro.htm"><b>Action Retro</b></a> |
-Logo by <a href="http://10.77.0.1/mac84.htm"><b>Mac84</b></a> |<br>
-Powered by DuckDuckGo | v2.0</small></p></center></body></html>\r\n"""
-
-
-def frog_logo(store):
-    if store.logo is None:
-        kind, data = fetch('frogfind.com', 'https', '/img/frogfind.gif')
-        if (kind != 'image/gif' or data[:6] not in (b'GIF87a', b'GIF89a')
-                or len(data) < 13 or struct.unpack('<HH', data[6:10]) != (174, 80)):
-            raise WebError('Unexpected FrogFind logo format')
-        store.logo = data
-    return store.logo
-
-
-class FrogStore:
-    def __init__(self):
-        self.logo = None
-        self.items = OrderedDict()
-        self.lock = threading.Lock()
-
-    def add(self, obj):
-        with self.lock:
-            key = secrets.token_hex(4)
-            self.items[key] = obj
-            if len(self.items) > 2048:
-                self.items.popitem(last=False)
-        return 'http://10.77.0.1/f' + key + '.htm'
-
-    def get(self, key):
-        with self.lock:
-            if key not in self.items:
-                raise WebError('Link expired. Open FrogFind again.')
-            self.items.move_to_end(key)
-            return self.items[key]
-
-
-def frog_query(text):
-    text = text.strip()
-    if not text or len(text) > 800 or any(ord(c) < 32 for c in text):
-        raise WebError('Enter a short search or public URL')
-    if text.lower().startswith(('http://','https://')):
-        dest = urlsplit(text)
-        if not dest.hostname or dest.username is not None:
-            raise WebError('Use a public URL without credentials')
-        return '/read?' + urlencode({'a':text})
-    return '/?' + urlencode({'q':text})
-
-
-def frog_link(href):
-    # Only follow reader and search links on FrogFind itself.
-    try:
-        dest = urlsplit(urljoin('https://frogfind.com/',href))
-    except ValueError:
-        return None
-    if (dest.netloc.lower() != 'frogfind.com' or dest.scheme not in ('http','https')
-            or dest.path not in ('/','/read') or not dest.query or len(href)>4096):
-        return None
-    return dest.path + '?' + quote(dest.query, safe="=&%+;,:/?-._~")
-
-
-class FrogPage(HTMLParser):
-    """Render a small text-and-links subset, with bounded local pages."""
-    def __init__(self, store):
-        super().__init__()
-        self.store = store
-        self.hidden = set()
-        self.link = None
-        self.anchor = []
-        self.pages = ['']
-        self.links = {}
-
-    def add(self, part):
-        if len(self.pages[-1]) + len(part) > 3000:
-            self.pages.append('')
-        if part != '<br>' or (self.pages[-1] and not self.pages[-1].endswith('<br><br>')):
-            self.pages[-1] += part
-
-    def handle_starttag(self, tag, attrs):
-        if tag in ('head','script','style','form','template'):
-            self.hidden.add(tag)
-        if tag == 'body':
-            self.hidden.discard('head')
-        if self.hidden:
-            return
-        if tag == 'a':
-            self.link = frog_link(dict(attrs).get('href') or '')
-            self.anchor = []
-        elif tag in ('p','br','hr','li','h1','h2','h3','tr','div'):
-            self.add('<br>')
-        elif tag == 'img' and self.link:
-            self.handle_data(dict(attrs).get('alt') or '')
-
-    def handle_endtag(self, tag):
-        self.hidden.discard(tag)
-        if self.hidden:
-            return
-        if tag == 'a' and self.link:
-            label = ' '.join(self.anchor)[:160]
-            if label and not (self.link in self.links and label.startswith(('http://','https://'))):
-                if self.link not in self.links and len(self.links) < 512:
-                    self.links[self.link] = self.store.add(('fetch',self.link))
-                url = self.links.get(self.link)
-                clean = html.escape(label, quote=False)
-                self.add(f'<a href="{url}">{clean}</a> ' if url else clean+' ')
-            self.link = None
-            self.anchor = []
-        elif tag in ('h1','h2','h3','p','li'):
-            self.add('<br>')
-
-    def handle_data(self, data):
-        if self.hidden:
-            return
-        text = ' '.join(data.split()).encode('ascii','replace').decode()
-        if self.link:
-            if text:
-                self.anchor.append(text)
-        else:
-            for word in text.split():
-                for i in range(0,len(word),160):
-                    self.add(html.escape(word[i:i+160],quote=False)+' ')
-
-    def render(self):
-        pages = [p for p in self.pages if p.replace('<br>','').strip()]
-        if not pages:
-            raise WebError('No readable FrogFind text')
-        following = ''
-        for n in range(len(pages),0,-1):
-            nav = FROG_NAV + f' | {n}/{len(pages)}'
-            if following:
-                nav += ' | <a href="' + following + '">Next</a>'
-            result = ('<html><body>'+nav+'<hr>'+pages[n-1]+'<hr>'+nav+
-                      '</body></html>\r\n').encode('ascii')
-            if n > 1:
-                following = self.store.add(('page',result))
-        return result
-
-
-def frog_request(store, path):
-    route, _, query = path.partition('?')
-    route = route.lower()
-    if route == '/frog.htm':
-        text = parse_qs(query, max_num_fields=8).get('q',[''])[0]
-        if not text.strip():
-            return FROG_START
-        target = frog_query(text)
-    elif route == '/about.htm':
-        target = '/about'
-    elif route == '/retro.htm':
-        target = frog_query('https://youtube.com/ActionRetro')
-    elif route == '/mac84.htm':
-        target = frog_query('https://www.youtube.com/mac84')
-    elif route == '/philips.htm':
-        target = frog_query('Philips CD-i')
-    else:
-        action, target = store.get(route[2:10])
-        if action == 'page':
-            return target
-    mode = {'/read':'reader', '/about':'about', '/':'search'}.get(target.partition('?')[0], 'page')
-    dial.event('FrogFind',mode)
-    kind, body = fetch('frogfind.com','https',target)
-    if kind != 'text/html':
-        raise WebError('Expected HTML from FrogFind')
-    page = FrogPage(store)
-    page.feed(body.decode('utf-8','replace'))
-    page.close()
-    result = page.render()
-    dial.event('FrogFind response',len(page.links),'links',len(page.pages),'pages')
-    return result
-
-
-class Web(http.server.BaseHTTPRequestHandler):
-    timeout = 40
-    protocol_version = 'HTTP/1.0'
-
-    def log_message(self, *args):
-        pass
-
-    def end_headers(self):
-        self.send_header('Pragma', 'no-cache')
-        self.send_header('Cache-Control', 'no-store')
-        super().end_headers()
-
-    def send_error(self, code, message=None, explain=None):
-        dial.event('HTTP error', code)
-        super().send_error(code, message, explain)
-
-    def do_GET(self):
-        dial.event("HTTP GET received")
-        try:
-            original = socket.inet_ntoa(self.connection.getsockopt(socket.SOL_IP, 80, 16)[4:8])
-        except OSError:
-            original = PI
-        sites = self.server.cfg['sites']
-        host = next((h for h in sites if self.server.names[h] == original), None)
-        route = self.path.partition('?')[0].lower()
-        if original in (PI, OLD) and route == '/news.htm':
-            kind, body = 'text/html', news.picker(self.path, self.server.news)
-        elif original in (PI, OLD) and route == '/frog.gif':
-            try:
-                kind, body = 'image/gif', frog_logo(self.server.frog)
-                dial.event('FrogFind logo', len(body), 'bytes')
-            except WEB_ERRORS as err:
-                dial.event('Logo unavailable', web_reason(err))
-                self.send_error(404)
-                return
-        elif original in (PI, OLD) and re.fullmatch(r'/(frog|philips|about|retro|mac84|f[0-9a-f]{8})[.]htm',route):
-            try:
-                kind, body = 'text/html', frog_request(self.server.frog, self.path)
-            except WEB_ERRORS as err:
-                reason = web_reason(err)
-                dial.event('FrogFind failed',reason)
-                self.send_error(502,reason)
-                return
-        elif original in (PI, OLD):
-            dial.event('FrogFind homepage')
-            kind, body = 'text/html', FROG_START
-        elif host and self.path.startswith('/') and not self.path.startswith('//'):
-            dial.event('GET', host)
-            try:
-                kind, body = fetch(host, sites[host], self.path)
-            except WEB_ERRORS as err:
-                reason = web_reason(err)
-                dial.event('Fetch failed', host, reason)
-                self.send_error(502, reason)
-                return
-        else:
-            self.send_error(403)
-            return
-        self.send_response(200)
-        self.send_header('Content-Type', kind)
-        self.send_header('Content-Length', str(len(body)))
-        self.end_headers()
-        self.wfile.write(body)
-        dial.event("HTTP 200 written", len(body), "bytes")
-
-
 class Private:
     allow_reuse_address = True
     daemon_threads = True
@@ -451,14 +89,14 @@ def main():
     if args.check_web:
         if args.check_web not in cfg['sites']:
             parser.error('Choose a hostname from [sites]')
-        raise SystemExit(check_web(args.check_web, cfg['sites'][args.check_web]))
+        raise SystemExit(web.check_web(args.check_web, cfg['sites'][args.check_web]))
     if args.probe:
         return dial.call(cfg, True)
     if cfg['local']['password'] in ('','CHANGE_ME') or not cfg['local']['user']:
         parser.error('Set local user and password')
     with contextlib.ExitStack() as stack:
         listeners = [(UDP, 1053, DNS), (TCP, 8110, mail.Mail),
-                     (TCP, 8119, news.News), (TCP, 8080, Web)]
+                     (TCP, 8119, news.News), (TCP, 8080, web.Web)]
         if cfg['mail'].get('smtp_host'):
             if not mail.smtp_configured(cfg['mail']):
                 parser.error('Check mail.smtp_host, mail.user (full email address) and mail.password')
@@ -467,8 +105,8 @@ def main():
             srv = stack.enter_context(cls((PI, port), handler))
             srv.news = news_settings
             srv.cfg, srv.names = cfg, addresses(cfg)
-            if handler is Web:
-                srv.frog = FrogStore()
+            if handler is web.Web:
+                srv.frog = web.FrogStore()
             threading.Thread(target=srv.serve_forever,daemon=True).start()
         dial.call(cfg)
 

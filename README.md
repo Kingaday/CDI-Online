@@ -49,4 +49,4 @@ git push -u origin HEAD
 
 Commit your changes before pushing, then open a pull request against main. Describe hardware results separately from simulated tests. To package a committed version of the Pi files, run `git archive --format=zip -o cdi-pi.zip HEAD:pi` from the repository root.
 
-The tests run without a disc, modem or network connection. Bring your own Issue 02 image for the research tools. Keep disc images, extracted binaries, recordings, packet captures and live credentials out of commits.
+The tests run without a disc, modem or network connection. Bring your own Issue 02 image in the repository root for the [research tools](RESEARCH.md#reproduce) in `research/`. Keep disc images, extracted binaries, recordings, packet captures and live credentials out of commits.

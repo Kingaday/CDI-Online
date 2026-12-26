@@ -87,7 +87,7 @@ These offsets are module offsets in the hash-checked `cdi_app`. The clickable li
 | HTTP request target | The initial target copy retains up to 511 bytes plus a NUL. | At `0xF104–0xF126` the target and hostname are copied separately with size 0x200. The helper at `0x13F86` copies at most size minus one and terminates the result. The callback at `0xF0CA` passes the target to the request builder. See also the separate path and host arguments at `0x43572–0x4357E`. |
 | HTML hyperlink | A quoted `href` holds up to 158 bytes. | The attribute name table at `0x5B5EC` includes the `href` pointer at `0x5B5F4`. The parser clears its counter at `0x187E8`, copies bytes at `0x18868` and loops while the count is below `0x9E` at `0x188BA–0x188C2`. Storage uses 160-byte slots. |
 
-On Issue 02 hardware the [clickable URL test](pi/README.md#testing-clickable-url-length) passed at 158 characters and truncated at 159. The Pi received 142 path bytes on truncated requests, matching the 158-byte limit after subtracting the 16-character `http://10.77.0.1` prefix. This test used ASCII. The 100-character Goto editor and 511-byte HTTP target copy are separate limits.
+On Issue 02 hardware the clickable URL test from commit `ff4c7e0` passed at 158 characters and truncated at 159. The Pi received 142 path bytes on truncated requests, matching the 158-byte limit after subtracting the 16-character `http://10.77.0.1` prefix. This test used ASCII. The 100-character Goto editor and 511-byte HTTP target copy are separate limits.
 
 ## Newsgroups on Issue 02
 

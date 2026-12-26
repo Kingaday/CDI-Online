@@ -134,7 +134,7 @@ Read the journal from the top. Timestamps are seconds from process startup. CONN
 
 Use 10.77.0.2 for the player, 10.77.0.1 for DNS and mail where editable. The Pi intercepts the link's UDP 53 and TCP ports 25 and 110 even with fixed provider addresses. It locally answers the old ping to 194.130.212.34 through Linux ICMP. Check that your firewall permits this traffic. The news name resolves locally and the Pi intercepts TCP 119.
 
-Open http://10.77.0.1/ or http://www.cd-online.co.uk/ on the player. Both open the FrogFind homepage. Try the Philips CD-i search link. On failure compare packet summaries to logs. No packets after login suggests a serial prompt, address, carrier or framing issue. Do not share raw captures or mail contents.
+Open http://10.77.0.1/ or http://www.cd-online.co.uk/ on the player. Both open the FrogFind homepage. Enter a search term and select **Go**. On failure compare packet summaries to logs. No packets after login suggests a serial prompt, address, carrier or framing issue. Do not share raw captures or mail contents.
 
 ## Usenet settings
 
@@ -154,7 +154,7 @@ Use the [news section in example.toml](example.toml) to configure the service. A
 
 By default, the Pi connects anonymously to news.mixmin.net over verified TLS on port 563. Leave the Aberdeen news settings unchanged. The local reader allows GROUP, XOVER (up to 200 numbers) and ARTICLE. It defaults to a response limit of 128 KiB and status lines to 8192 bytes. It blocks credentials. A nonempty `post_as` enables posting. The example file has a sender filled in. Mixmin sees group and article requests. Articles retain their original encoding.
 
-Choose **Usenet newsgroups** on the homepage or open http://10.77.0.1/news.htm. Select a favorite or enter a group name, press Go and follow the generated link. The original disc menu also works as a source of links. Try rec.games.video.classic first. Look for NNTP GROUP 211, XOVER 224 and ARTICLE 220 in the journal. A 411 means the server lacks that group. If web links do nothing, try the same group from the disc's rec menu.
+Use Goto to open `http://10.77.0.1/news.htm`. Select a favorite or enter a group name, press Go and follow the generated link. The original disc menu also works as a source of links. Try rec.games.video.classic first. Look for NNTP GROUP 211, XOVER 224 and ARTICLE 220 in the journal. A 411 means the server lacks that group. If web links do nothing, try the same group from the disc's rec menu.
 
 ### Optional public posting
 
@@ -164,7 +164,7 @@ Keep `gateway.py`, `web.py`, `mail.py` and `news.py` together in the installed d
 post_as = "reader@example.invalid"
 ```
 
-Restart `cdi.service` between calls. Open **Usenet newsgroups** and choose **Post** beside **misc.test** for a public test. The disc also has its own post and reply controls. The local form links use the disc's `post:` scheme. The player must select the group via NNTP GROUP before POST. Mixmin accepted a post from the physical CD-i in `misc.test`. Usenet replies have not been verified separately.
+Restart `cdi.service` between calls. Open `http://10.77.0.1/news.htm` and choose **Post** beside **misc.test** for a public test. The disc also has its own post and reply controls. The local form links use the disc's `post:` scheme. The player must select the group via NNTP GROUP before POST. Mixmin accepted a post from the physical CD-i in `misc.test`. Usenet replies have not been verified separately.
 
 Sending makes the subject, message and configured address public. Mixmin may add identifying headers. The gateway replaces the CD-i From field, preserves reply References and accepts one selected group per message. Use plain ASCII text. The default maximum incoming article size is 128 KiB with lines up to 998 characters before dot stuffing. Omit lines containing only a period if the player does not escape them.
 
@@ -182,7 +182,7 @@ Look for `DNS 198.19.` followed by `Goto via FrogFind` and `FrogFind reader` in 
 
 ### Search and navigation
 
-The gateway serves FrogFind by default for the CD-Online login homepage and the Pi root. The CD-i requests the original 174 by 80 GIF from the Pi, which retrieves it from FrogFind once per call. Enable Images on the player to see it. If needed, use Goto and enter `http://10.77.0.1/frog.htm`. Try **Philips CD-i search** or type a search in the form. To read a public page, enter its complete http:// or https:// address in that form. Follow **Continue** when FrogFind asks. Directly visiting `http://10.77.0.1/philips.htm` starts the sample search without a form. For ordinary public links the CD-i sees the website hostname and path. The Pi presents HTTPS destinations as HTTP to the player and remembers the exact FrogFind request during the call. Next advances through the local text, while Next Page in the search results queries FrogFind for more matches. Use Back for the previous page. If a link expires after reconnecting, search again.
+The gateway serves FrogFind by default for the CD-Online login homepage and the Pi root. The CD-i requests the original 174 by 80 GIF from the Pi, which retrieves it from FrogFind once per call. Enable Images on the player to see it. If needed, use Goto and enter `http://10.77.0.1/frog.htm`. Type a search in the form and select **Go**. To read a public page, enter its complete http:// or https:// address in that form. Follow **Continue** when FrogFind asks. For ordinary public links the CD-i sees the website hostname and path. The Pi presents HTTPS destinations as HTTP to the player and remembers the exact FrogFind request during the call. Next advances through the local text, while Next Page in the search results queries FrogFind for more matches. Use Back for the previous page. If a link expires after reconnecting, search again.
 
 The gateway sends submitted searches and reader URLs to [FrogFind](https://frogfind.com/) over HTTPS. Use only public URLs and ordinary searches. Keep passwords, private links and sensitive queries out of this form. FrogFind handles external pages. The Pi removes styles, images, scripts and forms from the returned results and keeps up to 2048 link mappings and page entries in memory per call. Some articles may exceed the size limit or be unavailable. Other configured website links still use the original direct routing.
 
@@ -191,14 +191,6 @@ The gateway sends submitted searches and reader URLs to [FrogFind](https://frogf
 Issue 02 accepts a clickable address of **158 characters**. The Pi measures the complete ASCII address after encoding the path and query. At 158 or below it keeps the address. At 159 or above it substitutes a short local link. The journal reports how many links the Pi shortened. This applies to pages the Pi renders through FrogFind. Direct sites in `[sites]` still serve their original HTML.
 
 Search navigation, Continue, and links that would conflict with an existing destination can use a local action URL. The same length rule applies to these actions. **Next** within a split article always opens a page stored on the Pi. After a new call or cache eviction, a website address can be requested again through Goto, but its original HTTPS scheme or FrogFind parameters may need to be restored by repeating the search.
-
-## Testing clickable URL length
-
-With the player connected, enter `http://10.77.0.1/url.htm` in Goto. Choose **50**, click **Test 50** and use **Next** to try longer links. Each screen contains only one long test link. These requests stay on the Pi and require no configuration changes.
-
-The result page and `sudo journalctl -fu cdi.service` report **PASS** for an exact match, **TRUNCATED** for a shorter prefix or **CHANGED** for any other difference. The link size includes the 16 characters in `http://10.77.0.1`. The logged path size excludes them. For example, 527 and 528 characters produce 511 and 512 path bytes.
-
-If the screen fails or the log stops at `URL test ready`, record the length and what happened. A missing request cannot establish where the player cut off the URL. Return to the menu or use a short address such as `http://10.77.0.1/url254.htm` to try any length from 50 through 528. Narrow the gap between the last pass and first failure using intermediate lengths and the neighboring links. Record these results separately from the [Goto editor limit](../RESEARCH.md#issue-02-browser-requests-and-url-lengths).
 
 ## Testing the Pi web connection without dialing
 

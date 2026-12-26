@@ -133,8 +133,6 @@ FROG_START = b"""<html><title>FrogFind</title><body><center>
 Search or enter a public URL:<br>
 <input type="text" name="q" size="24">
 <input type="submit" value="Go"></form>
-<a href="http://10.77.0.1/philips.htm">Philips CD-i search</a><br>
-<a href="http://10.77.0.1/news.htm">Usenet newsgroups</a>
 <p><a href="http://10.77.0.1/about.htm">About FrogFind</a><br>
 <small>Built by <a href="http://10.77.0.1/retro.htm"><b>Action Retro</b></a> |
 Logo by <a href="http://10.77.0.1/mac84.htm"><b>Mac84</b></a> |<br>
@@ -346,8 +344,6 @@ def frog_request(store, path):
         target = frog_query('https://youtube.com/ActionRetro')
     elif route == '/mac84.htm':
         target = frog_query('https://www.youtube.com/mac84')
-    elif route == '/philips.htm':
-        target = frog_query('Philips CD-i')
     else:
         action, target = store.get(route[2:10])
         if action == 'page':
@@ -369,66 +365,6 @@ def frog_page(store, target, current=None):
     dial.event('FrogFind response', len(page.links), 'links', shortened, 'shortened',
                len(page.pages), 'pages')
     return result
-
-
-# Keep the menu and result pages short even if one long href breaks rendering.
-TEST_LENGTHS = (50, 100, 101, 127, 128, 200, 255, 256, 400, 511, 512, 527, 528)
-
-
-def test_target(size):
-    prefix = f'/u/{size:03d}/'
-    suffix = 'end.htm'
-    padding = size - len(LOCAL_ORIGIN + prefix + suffix)
-    return prefix + ('0123456789' * (padding // 10 + 1))[:padding] + suffix
-
-
-def length_page(path):
-    def link(size, label):
-        return f'<a href="{LOCAL_ORIGIN}/url{size}.htm">{label}</a>'
-
-    def page(content):
-        return ('<html><title>URL test</title><body>' + content +
-                '</body></html>\r\n').encode('ascii')
-
-    if path.lower() == '/url.htm':
-        links = [link(n, str(n)) for n in TEST_LENGTHS]
-        choices = '<br>'.join(' | '.join(links[i:i+4]) for i in range(0, len(links), 4))
-        dial.event('URL test menu')
-        return page('<b>URL test</b><p>Choose a length, then click Test.</p>' +
-                    choices + '<p>' + FROG_NAV + '</p>')
-
-    launch = re.fullmatch(r'/url([0-9]{2,3})[.]htm', path, re.I)
-    probe = re.match(r'/u/([0-9]{3})', path, re.I)
-    if not (launch or probe):
-        return None
-    size = int((launch or probe)[1])
-    if not TEST_LENGTHS[0] <= size <= TEST_LENGTHS[-1]:
-        return None
-    target = test_target(size)
-    nav = f'<p><a href="{LOCAL_ORIGIN}/url.htm">Menu</a>'
-    if size > TEST_LENGTHS[0]:
-        nav += ' | ' + link(size - 1, '-1')
-    if size < TEST_LENGTHS[-1]:
-        following = next(n for n in TEST_LENGTHS if n > size)
-        if following > size + 1:
-            nav += ' | ' + link(size + 1, '+1')
-        nav += ' | ' + link(following, f'Next {following}')
-    nav += '</p>'
-    if launch:
-        dial.event('URL test ready', size)
-        return page(f'<b>{size} characters</b><p>'
-                    f'<a href="{LOCAL_ORIGIN}{target}">Test {size}</a></p>' + nav)
-
-    # HTTP/1.0 sends only the path. Compare every byte, including the end marker.
-    if path == target:
-        result = 'PASS'
-    elif target.startswith(path):
-        result = 'TRUNCATED'
-    else:
-        result = 'CHANGED'
-    dial.event('URL test', size, result, 'path bytes', len(path), 'of', len(target))
-    return page(f'<b>{result}</b><br>Link: {size} characters<br>'
-                f'Path: {len(path)} of {len(target)} bytes' + nav)
 
 
 class Web(http.server.BaseHTTPRequestHandler):
@@ -458,9 +394,7 @@ class Web(http.server.BaseHTTPRequestHandler):
         sites = self.server.cfg['sites']
         host = None if local else self.server.names.destination(original)
         route = self.path.partition('?')[0].lower()
-        if local and (report := length_page(self.path)) is not None:
-            kind, body = 'text/html', report
-        elif local and route == '/news.htm':
+        if local and route == '/news.htm':
             kind, body = 'text/html', news.picker(self.path, self.server.news)
         elif local and route == '/frog.gif':
             try:
@@ -471,7 +405,7 @@ class Web(http.server.BaseHTTPRequestHandler):
                 self.send_error(404)
                 return
         elif local and (route in ('/read', '/search') or
-                        re.fullmatch(r'/(frog|philips|about|retro|mac84|f[0-9a-f]{8})[.]htm', route)):
+                        re.fullmatch(r'/(frog|about|retro|mac84|f[0-9a-f]{8})[.]htm', route)):
             try:
                 kind, body = 'text/html', frog_request(self.server.frog, self.path)
             except WEB_ERRORS as err:

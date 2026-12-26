@@ -200,52 +200,18 @@ class FrogFindTest(unittest.TestCase):
             web.Web(client, ('10.77.0.2',1234),srv)
         return b''.join(call.args[0] for call in client.sendall.call_args_list)
 
-    def test_length_menu_and_probes(self):
-        origin = b'http://10.77.0.1'
-        def get(path):
-            return self.homepage_request(gateway.PI, path).split(b'\r\n\r\n', 1)[1]
-
-        with patch('web.fetch') as upstream:
-            menu = get(b'/url.htm')
-            for size in web.TEST_LENGTHS:
-                with self.subTest(size=size):
-                    launch = f'/url{size}.htm'.encode()
-                    self.assertIn(origin + launch, menu)
-                    screen = get(launch)
-                    href = re.search(rb'href="([^"]+)">Test ', screen)[1]
-                    self.assertEqual(len(href), size)
-                    self.assertTrue(href.startswith(origin + b'/u/'))
-                    path = href[len(origin):]
-                    self.assertIn(b'PASS', get(path))
-                    self.assertIn(b'TRUNCATED', get(path[:-1]))
-                    self.assertIn(b'CHANGED', get(path[:-1] + b'x'))
-            upstream.assert_not_called()
-
-    def test_length_boundary_and_navigation(self):
-        screen = self.homepage_request(gateway.PI, b'/url528.htm')
-        path = re.search(rb'href="http://10[.]77[.]0[.]1(/u/[^"]+)"', screen)[1]
-        self.assertEqual(len(path), 512)
-        with patch('web.dial.event') as event:
-            result = self.homepage_request(gateway.PI, path[:511])
-            event.assert_any_call('URL test', 528, 'TRUNCATED', 'path bytes', 511, 'of', 512)
-        self.assertIn(b'511 of 512', result)
-        self.assertIn(b'/url527.htm', result)
-        self.assertIn(b'/url.htm', result)
-        self.assertNotIn(b'/url529.htm', result)
-        self.assertIn(b'Test 254', self.homepage_request(gateway.PI, b'/url254.htm'))
-        self.assertIsNone(web.length_page('/url999.htm'))
-
     def test_login_homepage(self):
         for addr in [gateway.PI,web.OLD]:
             for path in [b'/', b'/INDEX.HTM', b'/frog.htm']:
                 reply = self.homepage_request(addr,path)
                 self.assertEqual(reply.split(b'\r\n\r\n',1)[1],web.FROG_START)
                 self.assertNotIn(b'example.org',reply)
+                self.assertNotIn(b'/news.htm', reply)
+                self.assertNotIn(b'Philips CD-i search', reply)
                 self.assertIn(b'http://10.77.0.1/frog.gif',reply)
                 self.assertIn(b'name="q"',reply)
 
     def test_news_picker(self):
-        self.assertIn(b'http://10.77.0.1/news.htm', web.FROG_START)
         for addr in [gateway.PI, web.OLD]:
             self.assertIn(b'news:rec.games.video.classic', self.homepage_request(addr, b'/news.htm'))
             self.assertIn(b'href="news:comp.lang.python"',
@@ -286,7 +252,7 @@ class FrogFindTest(unittest.TestCase):
 
     def test_paging(self):
         with patch('web.fetch',return_value=('text/html',b'word '*1000+b'last')) as fetch:
-            first = web.frog_request(self.store,'/philips.htm')
+            first = web.frog_request(self.store,'/frog.htm?q=Philips+CD-i')
             url = re.search(rb'10[.]77[.]0[.]1(/f[0-9a-f]{8}[.]htm)">Next',first)[1]
             self.assertIn(b'last',web.frog_request(self.store,url.decode()))
             self.assertEqual(fetch.call_count,1)

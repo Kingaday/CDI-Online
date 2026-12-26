@@ -92,8 +92,6 @@ def main():
         raise SystemExit(web.check_web(args.check_web, cfg['sites'][args.check_web]))
     if args.probe:
         return dial.call(cfg, True)
-    if cfg['local']['password'] in ('','CHANGE_ME') or not cfg['local']['user']:
-        parser.error('Set local user and password')
     with contextlib.ExitStack() as stack:
         listeners = [(UDP, 1053, DNS), (TCP, 8110, mail.Mail),
                      (TCP, 8119, news.News), (TCP, 8080, web.Web)]

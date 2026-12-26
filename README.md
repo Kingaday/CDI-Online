@@ -1,6 +1,6 @@
 # CDI-Online-Pi
 
-A Raspberry Pi dial-up gateway for the Philips CD-i and CD-Online Issue 02. The player runs its original software. The Pi generates the dial tone, answers the modem, authenticates the player and serves lightweight web pages over SLIP.
+A Raspberry Pi dial-up gateway for the Philips CD-i and CD-Online Issue 02. The player runs its original software. The Pi generates the dial tone, answers the modem, completes the player’s login prompts and serves lightweight web pages over SLIP.
 
 **Tested hardware** · Raspberry Pi 3 B+, Dell/Lenovo RD02-D400 USB voice modem, line voltage inducer and original Philips CD-i modem. Use an isolated modem pair. Keep it disconnected from public telephone lines.
 
@@ -15,7 +15,7 @@ sudo systemctl start cdi.service
 sudo journalctl -fu cdi.service
 ```
 
-Set a dedicated local password when the installer opens /etc/cdi.toml. Use the same ID and password on the player with the Aberdeen profile. Keep the remote mailbox empty for the first test.
+Use dummy values on the player with the Aberdeen profile. The Pi accepts any dial-in ID and password. Anyone who can reach the modem can use enabled SMTP and Usenet posting. Keep the remote mailbox empty for the first test.
 
 - [Hardware, setup and troubleshooting](pi/README.md)
 - [Architecture, network ports and file guide](pi/ARCHITECTURE.md)

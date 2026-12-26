@@ -1,6 +1,6 @@
 # CD-Online Issue 02 on a Raspberry Pi 3 B+
 
-The Pi acts as the player's private dial-up provider. It answers the call, checks the subscriber login, and provides local DNS, mail and web services. The CD-i still runs its own 1996 TCP/IP stack and browser. The Pi makes separate Internet requests when a service needs them. No disc patch or public telephone connection is required.
+The Pi acts as the player's private dial-up provider. It answers the call, completes the login prompts, and provides local DNS, mail and web services. The CD-i still runs its own 1996 TCP/IP stack and browser. The Pi makes separate Internet requests when a service needs them. No disc patch or public telephone connection is required.
 
 ## End-to-end map
 
@@ -40,7 +40,7 @@ The Mac is the development and administration machine. It can be turned off whil
 1. **Start the service.** Linux's service manager, systemd, reads `cdi.service`. It runs `network up` with root privileges to create the virtual IP interface and install a dedicated nftables table. The `cdi` account owns the interface and has access to the serial port through the `dialout` group.
 2. **Prepare the listeners.** The service runs `/usr/bin/python3 -u /opt/cdi/gateway.py /etc/cdi.toml` as `cdi`. The process starts DNS, POP3, NNTP and HTTP listeners in background threads. It then calls `dial.call()` on the main thread. A nonempty mail.smtp_host also enables SMTP. All services share one process and configuration.
 3. **Present a telephone line.** The inducer supplies the private loop. The Pi initializes the modem using AT commands. In voice mode, `tone.listen()` sends a dial tone and waits for the modem to report the first keypad digit. The Pi returns to data mode, waits eight seconds by default to allow dialing to finish, then sends `ATA` to answer. The configured 115200 baud is the USB serial rate. It does not measure the analog connection speed.
-4. **Authenticate.** The Aberdeen entry `01224418025` selects the Pipex profile on the CD-i. The Pi never has to match all those digits. The player formats subscriber ID `12345` as `cdo12345`. After the modem reports `CONNECT`, the Pi prompts for login, password and protocol. It checks the local credentials, expects SLIP and sends `10.77.0.2 MTU is 1006`. Use a separate test password because this part of the call is clear text.
+4. **Complete the login prompts.** The Aberdeen entry `01224418025` selects the Pipex profile on the CD-i. The Pi never has to match all those digits. The player formats subscriber ID `12345` as `cdo12345`. After the modem reports `CONNECT`, the Pi prompts for login, password and protocol. It discards the login and password, expects SLIP when the protocol prompt is enabled and sends `10.77.0.2 MTU is 1006`. Use a separate test password because this part of the call is clear text.
 5. **Exchange packets.** SLIP means Serial Line Internet Protocol. The modem carries a stream of bytes. `dial.packets()` separates the stream into IP packets and removes SLIP escapes. `bridge()` checks the IPv4 source and length, then writes packets to `/dev/net/tun` attached to `cdi0`. Linux handles TCP and UDP. In the reverse direction, `frame()` escapes the reply and adds SLIP boundaries for the CD-i.
 6. **Answer legacy services.** Linux rewrites selected destination addresses and ports before passing requests to local listeners. It reverses the translation for replies. The first IP packet logged on the successful call went to the old mail server. The first web page can then come entirely from the Pi, apart from the logo.
 7. **Hang up and reset.** With carrier monitoring enabled, the bridge exits when the modem drops carrier. The Pi lowers DTR, a modem control signal, and closes the port. Systemd runs `network cleanup` and normally restarts the service after five seconds. An explicit service stop keeps it stopped. The new process starts with empty caches.
@@ -89,7 +89,7 @@ The gateway source is under `pi/` in the repository. The ZIP contains the conten
 | `news.py` | `/opt/cdi/news.py` | Group picker, NNTP bridge and live reader check. |
 | `gateway.py` | `/opt/cdi/gateway.py` | Configuration, DNS, listener startup and modem handoff. |
 | `web.py` | `/opt/cdi/web.py` | HTTP, FrogFind, direct sites and upstream checks. |
-| `dial.py` | `/opt/cdi/dial.py` | Serial modem control, prompts, local authentication, SLIP framing, TUN exchange and timestamped events. |
+| `dial.py` | `/opt/cdi/dial.py` | Serial modem control, login prompts, SLIP framing, TUN exchange and timestamped events. |
 | `tone.py` | `/opt/cdi/tone.py` | Voice-mode dial tone and keypad digit detection. |
 | `example.toml` | Copied to `/etc/cdi.toml` | Configuration template. The installed file holds actual settings. Protect any real mailbox credentials. |
 | `preflight.py` | `/opt/cdi/preflight.py` | Checks local settings, TUN, routes and the serial port. Sends modem initialization commands. Run with the service stopped. |
@@ -134,7 +134,7 @@ The gateway source is under `pi/` in the repository. The ZIP contains the conten
 | Change | Edit on the Pi |
 |---|---|
 | Modem path, tone, timing or serial speed | `[modem]` in `/etc/cdi.toml` |
-| Local subscriber ID and test password | `[local]` |
+| Dial-in ID and dummy password | CD-i settings only |
 | POP3 and optional SMTP provider settings | `[mail]` |
 | Direct hostnames and HTTP or HTTPS choice | `[sites]` |
 | Homepage, logo or search web layout | `/opt/cdi/web.py` |
@@ -161,4 +161,4 @@ sudo systemctl restart cdi.service
 
 The Version 2 hardware logs confirm modem carrier, local login, SLIP, a TCP connection to the POP3 handler, DNS requests and HTTP requests. The player displayed the simplified live example page and FrogFind homepage with the logo. The full search and reader path was tested from the Mac. A completed search on the player, the most recent credits layout, and automatic homepage refresh still need hardware confirmation. The CD-i received, sent, replied to and deleted real eclipso mail. The player still displays “letter truncated” for some messages. The Version 1 footage does not establish a successful IP session. The former 502 cause remains unresolved.
 
-The gateway does not implement unrestricted Internet routing. If SMTP is enabled, the CD-i dial-in account can send as the configured mailbox. It uses plaintext protocols on the isolated link. Replace the placeholder password in the installed configuration. Keep it separate from real accounts.
+The gateway does not implement unrestricted Internet routing. The isolated cable controls access. Anyone who can dial in can send mail or post news when those features are enabled. Keep provider passwords on the Pi.

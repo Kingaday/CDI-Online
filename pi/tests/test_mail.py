@@ -9,8 +9,8 @@ import mail
 class MailSessionTests(unittest.TestCase):
     def setUp(self):
         self.cfg = {
-            'local': {'user': '12345', 'password': 'local'},
-            'mail': {'host': 'pop.example.org', 'user': 'remote', 'password': 'secret'},
+            'mail': {'host': 'pop.example.org', 'user': 'remote', 'password': 'secret',
+                     'local_user': '12345', 'local_password': 'local'},
         }
 
     def test_pop3_session(self):
@@ -40,8 +40,21 @@ class MailSessionTests(unittest.TestCase):
             tls.assert_not_called()
             self.assertIn(b'-ERR', output.getvalue())
 
+    def test_no_pop3_credentials_denies_real_mail(self):
+        with patch('mail.poplib.POP3_SSL') as tls:
+            with self.assertRaises(PermissionError):
+                mail.mailbox({'mail': {'host': 'pop.example.org'}}, b'any', b'any')
+            tls.assert_not_called()
+
+    def test_existing_pop3_config(self):
+        cfg = {'local': {'user': '12345', 'password': 'old'},
+               'mail': {'host': 'pop.example.org', 'user': 'remote', 'password': 'secret'}}
+        with patch('mail.poplib.POP3_SSL') as tls:
+            mail.mailbox(cfg, b'h12345', b'old')
+            tls.return_value.user.assert_called_once_with('remote')
+
     def test_empty_mailbox_no_provider(self):
-        self.cfg['mail']['host'] = ''
+        self.cfg = {'mail': {'host': ''}}
         with patch('mail.poplib.POP3_SSL') as tls:
             output = io.BytesIO()
             commands = b'USER cdo12345\r\nPASS local\r\nSTAT\r\nLIST\r\nDELE 1\r\nQUIT\r\n'

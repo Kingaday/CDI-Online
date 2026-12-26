@@ -1,6 +1,5 @@
 """One modem call. Run as the owner of the prepared cdi0 TUN device."""
 import fcntl
-import hmac
 import os
 import select
 import struct
@@ -68,11 +67,6 @@ def expect(port, token, seconds):
     raise TimeoutError('Missing modem response')
 
 
-def matches(received, user):
-    return any(hmac.compare_digest(received, (p+user).encode('ascii'))
-               for p in ('', 'cdo', 'S'))
-
-
 def response(port, prompt):
     event('Awaiting', prompt, 'response')
     port.write(b'\r\n' + prompt.encode() + b':')
@@ -84,30 +78,9 @@ def response(port, prompt):
 
 
 def login(port, cfg):
-    account = cfg['local']
-    user = response(port, 'login')
-    password = response(port, 'Password')
-    accepted = matches(user, account['user'])
-    secret = account['password'].encode('ascii')
-    password_ok = hmac.compare_digest(password, secret)
-    if not accepted or not password_ok:
-        # Keep these diagnostics on the Pi. Never print serial data or credentials.
-        event('Login check | subscriber ID', 'OK' if accepted else 'MISMATCH',
-              '| password', 'OK' if password_ok else 'MISMATCH')
-        if not accepted:
-            if user.startswith(b'cdo'):
-                event('Pipex prefix detected. Check the subscriber ID on both devices.')
-            elif hmac.compare_digest(user, b's'+account['user'].encode('ascii')):
-                event('Unexpected lowercase protocol prefix on subscriber ID')
-            else:
-                event('Unexpected subscriber ID or provider format')
-        if not password_ok and hmac.compare_digest(password, user):
-            event('The second response repeated the first. Check prompt timing.')
-        if any(c < 32 or c > 126 for c in user + password):
-            event('Non-printable bytes in login exchange')
-        if user.strip() != user or password.strip() != password:
-            event('Leading or trailing whitespace in login exchange')
-        raise PermissionError('Local dial-in login failed')
+    # Pipex requires both prompts even on the isolated, trusted modem cable.
+    response(port, 'login')
+    response(port, 'Password')
     if cfg['modem']['protocol_prompt']:
         protocol = response(port, 'Protocol').lower()
         if protocol != b'slip':
@@ -173,7 +146,7 @@ def call(cfg, probe=False):
             with open('/dev/net/tun', 'r+b', buffering=0) as tun:
                 fcntl.ioctl(tun, 0x400454ca, struct.pack('16sH22x', b'cdi0', 0x1001))
                 login(port, cfg)
-                event('Local login accepted, switching to SLIP')
+                event('Dial-in prompts complete, switching to SLIP')
                 bridge(port, tun.fileno(), m['carrier'])
                 event('Modem reports DCD low')
         except Exception as exc:

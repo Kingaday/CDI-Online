@@ -11,13 +11,12 @@ class TestGateway(unittest.TestCase):
     def setUp(self):
         with open('example.toml','rb') as f:
             self.cfg = tomllib.load(f)
-        self.cfg['local']['password'] = 'local'
 
     def test_preflight(self):
         from preflight import checks
         self.assertFalse(list(checks(self.cfg,[{'dev':'eth0','gateway':'192.168.1.1'}])))
         self.assertTrue(list(checks(self.cfg,[{'dev':'eth0'}])))
-        self.cfg['local']['password'] = 'CHANGE_ME'
+        self.cfg['modem']['baud'] = 9600
         self.assertTrue(list(checks(self.cfg,[])))
 
     def test_voice(self):
@@ -40,29 +39,24 @@ class TestGateway(unittest.TestCase):
         dial.login(port,self.cfg)
         self.assertIn(b'10.77.0.2 MTU is',port.write.call_args.args[0])
 
-    def test_fail(self):
-        port = Mock()
-        port.read.side_effect = io.BytesIO(b'12345\rbad\r').read
-        with self.assertRaises(PermissionError):
-            dial.login(port,self.cfg)
-
-    def test_private_login_diagnostics(self):
-        for uid, pw, expected in [
-            (b'cdo12345',b'wrong', 'subscriber ID OK | password MISMATCH'),
-            (b'cdo98765',b'local', 'subscriber ID MISMATCH | password OK'),
-            (b'cdo98765',b'wrong', 'subscriber ID MISMATCH | password MISMATCH'),
-            (b'cdo12345',b'cdo12345', 'second response repeated'),
-            (b'cdo12345',b'local ', 'trailing whitespace'),
-        ]:
-            with self.subTest(expected=expected), patch('sys.stdout',new_callable=io.StringIO) as log:
+    def test_arbitrary_dial_in_values_are_discarded(self):
+        for uid, pw in [(b'cdo98765', b'other-pass'), (b'unfamiliar', b'123! ')]:
+            with self.subTest(uid=uid), patch('sys.stdout', new_callable=io.StringIO) as log:
                 port = Mock()
-                port.read.side_effect = io.BytesIO(uid+b'\r'+pw+b'\r').read
-                with self.assertRaises(PermissionError):
-                    dial.login(port,self.cfg)
-                self.assertEqual(port.write.call_count,2)
-                self.assertIn(expected, log.getvalue())
-                for value in (uid,pw,b'12345',b'local'):
-                    self.assertNotIn(value.decode(),log.getvalue())
+                port.read.side_effect = io.BytesIO(uid+b'\r'+pw+b'\rslip\r').read
+                dial.login(port, self.cfg)
+                self.assertEqual([x.args[0] for x in port.write.call_args_list],
+                                 [b'\r\nlogin:', b'\r\nPassword:', b'\r\nProtocol:',
+                                  b'\r\n10.77.0.2 MTU is 1006\r\n'])
+                for value in (uid, pw):
+                    self.assertNotIn(value.decode(), log.getvalue())
+
+    def test_carrier_loss_during_password(self):
+        port = Mock()
+        port.read.side_effect = io.BytesIO(b'anyone\rNO CARRIER\r').read
+        with self.assertRaises(ConnectionError):
+            dial.login(port, self.cfg)
+        port.write.assert_called_with(b'\r\nPassword:')
 
     def test_reject_unknown_protocol(self):
         port = Mock()

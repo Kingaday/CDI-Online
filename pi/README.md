@@ -1,6 +1,6 @@
 # CD-i dial-in gateway for Raspberry Pi OS
 
-This prototype handles one private modem call at a time. The Pi answers the Dell modem, authenticates the player, exchanges SLIP packets over serial and uses nftables to bring the disc's old service addresses back to local listeners. The Pi opens separate Internet connections for mail and selected websites. No router port forwarding, general IP forwarding or ISO modification is needed.
+This prototype handles one private modem call at a time. The Pi answers the Dell modem, completes the login prompts, exchanges SLIP packets over serial and uses nftables to bring the disc's old service addresses back to local listeners. The Pi opens separate Internet connections for mail and selected websites. No router port forwarding, general IP forwarding or ISO modification is needed.
 
 ## Raspberry Pi 3 B+ quick start
 
@@ -16,9 +16,11 @@ cd cdi-pi
 sh setup.sh
 ```
 
-The installer uses sudo for packages, the service account and system files. It prints serial ports before opening the editor. Set device to the Dell port, replace CHANGE_ME with a unique local password, keep user 12345 and leave the remote mail host empty. Save and exit. The preflight sends ATZ and the initialization string to the specified device. It leaves the service stopped. If a check fails, correct the settings with `sudoedit /etc/cdi.toml`, then rerun `sudo -u cdi /usr/bin/python3 /opt/cdi/preflight.py`. A successful probe confirms AT command handling only. Skip the manual installation below and go to section 3 for the SLIP call. Use the Aberdeen number 01224418025 only on the isolated link.
+The installer uses sudo for packages, the service account and system files. It prints serial ports before opening the editor. Set device to the Dell port and leave the remote mail host empty. Save and exit. The preflight sends ATZ and the initialization string to the specified device. It leaves the service stopped. If a check fails, correct the settings with `sudoedit /etc/cdi.toml`, then rerun `sudo -u cdi /usr/bin/python3 /opt/cdi/preflight.py`. A successful probe confirms AT command handling only. Skip the manual installation below and go to section 3 for the SLIP call. Use the Aberdeen number 01224418025 only on the isolated link.
 
 ## Updating a working SLIP installation with mail and news
+
+Dial-in accepts any credentials after this update. Existing `[local]` values still protect POP3 only. Before removing that section, copy its values into `local_user` and `local_password` under `[mail]` if you use real POP3 and have no overrides. Keep the provider `user` and `password` unchanged.
 
 Extract the new ZIP into a fresh directory so older test files do not interfere with discovery. From that directory, run these commands between calls. Install `web.py` together with `gateway.py`. This preserves `/etc/cdi.toml`, including existing direct sites.
 
@@ -53,11 +55,9 @@ The Dell needs a Linux driver exposing a usable serial modem with AT commands an
 
 ### Version 2 profile
 
-Select the first number **01224418025** (Aberdeen) on the CD-i, using tone dialing on the isolated line. The Pi answers on detection of dialing and does not check the number. The disc maps this entry to Pipex, provider 0. Enter subscriber ID **12345**. The CD-i adds the cdo prefix. Use the local test password you set in /etc/cdi.toml. Never reuse that password for the Pi or your email provider. If protocol selection is available choose SLIP. This profile was verified on Issue 02 hardware. Saved settings could change the protocol.
+Select the first number **01224418025** (Aberdeen) on the CD-i, using tone dialing on the isolated line. The Pi answers on detection of dialing and does not check the number. The disc maps this entry to Pipex, provider 0. Enter any subscriber ID and password the player accepts, for example **12345** and **DDDDD**. The Pi prompts for both and discards the replies. Use dummy values because the modem link carries them in plain text. If protocol selection is available choose SLIP. This profile was verified on Issue 02 hardware. Saved settings could change the protocol.
 
-### Existing installation
-
-To change the dial-in credentials, run `sudoedit /etc/cdi.toml` and update `user` and `password` under `[local]`. Use the same values on the player and restart `cdi.service` between calls.
+**Access control.** Anyone who can call the modem can use enabled SMTP and Usenet posting. Keep the line private, including on a PBX.
 
 ## 2. Install and configure
 
@@ -78,7 +78,7 @@ sudo -u cdi python3 /opt/cdi/gateway.py /etc/cdi.toml --probe
 
 Probe sends ATZ and the configured initialization string. It resets the active modem settings. Expect “Modem ready”. If the combined command returns ERROR check the modem manual for supported DTR and carrier settings. Port speed is the USB serial rate, independent of the negotiated telephone speed.
 
-Leave the mail host empty on the first test. Keep answer = "tone" and select the correct Dell serial device. The local password travels over the isolated line in clear text.
+Leave the mail host empty on the first test. Keep answer = "tone" and select the correct Dell serial device. The dummy dial-in password travels over the isolated line in clear text.
 
 ## 3. First Aberdeen call
 
@@ -89,7 +89,7 @@ sudo journalctl -fu cdi.service
 
 Wait for “Sending dial tone” before dialing. The gateway expects login, password and protocol responses. If “Expected SLIP” appears, check the player's saved protocol. If the player stalls at the protocol prompt, try protocol_prompt = false in /etc/cdi.toml and restart cdi.service. To check for traffic use `sudo tcpdump -ni cdi0 -tttt ip` while the service is running.
 
-Read the journal from the top. Timestamps are seconds from process startup. CONNECT confirms carrier only. An unanswered prompt points to the login exchange. “Local login accepted” means the Pi sent the SLIP banner. “First inbound SLIP IPv4 packet” confirms the player sent IP data, and a DNS, HTTP or POP3 event confirms the request reached a local handler. DCD low means the modem reported loss of carrier. “Pi dropping DTR” is local cleanup, including after a timeout. The gateway omits login values and packet contents. Share just the timestamped events if troubleshooting.
+Read the journal from the top. Timestamps are seconds from process startup. CONNECT confirms carrier only. An unanswered prompt points to the login exchange. “Dial-in prompts complete, switching to SLIP” means the Pi sent the SLIP banner. “First inbound SLIP IPv4 packet” confirms the player sent IP data, and a DNS, HTTP or POP3 event confirms the request reached a local handler. DCD low means the modem reported loss of carrier. “Pi dropping DTR” is local cleanup, including after a timeout. The gateway omits login values and packet contents. Share just the timestamped events if troubleshooting.
 
 Use 10.77.0.2 for the player, 10.77.0.1 for DNS and mail where editable. The Pi intercepts the link's UDP 53 and TCP ports 25 and 110 even with fixed provider addresses. It locally answers the old ping to 194.130.212.34 through Linux ICMP. Check that your firewall permits this traffic. The news name resolves locally and the Pi intercepts TCP 119.
 
@@ -162,7 +162,7 @@ Enable POP3 access at the provider. Keep the CD-i’s local login and original m
 | `host` | POP3 hostname, e.g. `mail.eclipso.de`. Leave empty for a simulated empty mailbox. |
 | `user` | Provider login. Use the full email address for eclipso and for SMTP. |
 | `password` | Password accepted by the provider for mail clients. |
-| `local_user`, `local_password` | Optional overrides if the player sends different POP3 credentials from the dial-in login. |
+| `local_user`, `local_password` | For real POP3 only, enter the CD-i subscriber ID and dummy password. Never enter your provider password on the player. |
 | `smtp_host` | Optional [outgoing mail server](#sending-email). |
 
 The Pi connects using verified TLS on port 995 and POP3 USER/PASS. OAuth-only accounts require an adapter. Restart `cdi.service` between calls after changing settings.
@@ -207,7 +207,7 @@ sudo systemctl restart cdi.service
 sudo journalctl -fu cdi.service
 ```
 
-Keep the original CD-i server and local credentials. Only the authenticated private modem link should have access. On that link the player submits plain text without separate SMTP authentication. Anyone with dial-in access can send as the configured account. The Pi rebuilds the message with your actual email address as From and sends to one ASCII recipient. It treats the CD-i subject and body as Latin-1, converts to UTF-8 and limits incoming message data to 256 KiB. No attachments or additional recipients are supported.
+Keep the original CD-i server and local credentials. Keep the modem on an isolated cable accessible only to trusted users. On that link the player submits plain text without separate SMTP authentication. Anyone with dial-in access can send as the configured account. The Pi rebuilds the message with your actual email address as From and sends to one ASCII recipient. It treats the CD-i subject and body as Latin-1, converts to UTF-8 and limits incoming message data to 256 KiB. No attachments or additional recipients are supported.
 
 For a first test, compose a short plain-text message addressed to yourself. Look for `SMTP provider accepted message` and check webmail for delivery. If the journal reports an unknown outcome, check delivery before retrying. The Pi has no outbound queue and never retries automatically. Provider acceptance does not guarantee delivery.
 

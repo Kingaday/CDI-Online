@@ -24,13 +24,18 @@ MAX_COMPACT_CHECKS = 10
 
 def mailbox(cfg, user, password):
     mail = cfg['mail']
-    local_user = mail.get('local_user', cfg['local']['user'])
-    accepted = dial.matches(user, local_user) or hmac.compare_digest(user, ('h'+local_user).encode('ascii'))
-    if not accepted or not hmac.compare_digest(
-            password, mail.get('local_password', cfg['local']['password']).encode('ascii')):
-        raise PermissionError
     if not mail['host']:
         return None
+    # Older installs shared the dial-in credentials with POP3.
+    previous = cfg.get('local', {})
+    local_user = mail.get('local_user', previous.get('user'))
+    local_password = mail.get('local_password', previous.get('password'))
+    if not local_user or not local_password:
+        raise PermissionError
+    accepted = any(hmac.compare_digest(user, (prefix + local_user).encode('ascii'))
+                   for prefix in ('', 'cdo', 'S', 'h'))
+    if not accepted or not hmac.compare_digest(password, local_password.encode('ascii')):
+        raise PermissionError
     remote = poplib.POP3_SSL(mail['host'], 995, timeout=15, context=ssl.create_default_context())
     try:
         remote.user(mail['user'])

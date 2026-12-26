@@ -29,7 +29,7 @@ sudo install -o root -g cdi -m 640 example.toml /etc/cdi.toml
 sudo systemctl daemon-reload
 lsusb
 /usr/bin/python3 -m serial.tools.list_ports -v
-echo 'Check the Dell serial device. Replace CHANGE_ME with a unique local CD-i password. Leave mail host empty.'
+echo 'Check the Dell serial device. Leave mail host empty.'
 sudoedit /etc/cdi.toml
 sudo -u cdi /usr/bin/python3 /opt/cdi/preflight.py
 echo 'Ready for the first isolated call. Run sudo systemctl start cdi.service'

@@ -9,12 +9,6 @@ import dial
 
 
 def checks(cfg, routes):
-    local = cfg['local']
-    if not local['user'].isascii() or not local['user'].isdigit():
-        yield 'Use a numeric subscriber ID for the Version 2 Aberdeen test.'
-    password = local['password']
-    if password in ('', 'CHANGE_ME') or not password.isascii() or not password.isprintable():
-        yield 'Choose a printable local ASCII password in /etc/cdi.toml.'
     if cfg['modem']['answer'] == 'tone' and cfg['modem']['baud'] < 115200:
         yield 'Set 115200 baud for the RD02-D400 voice mode.'
     for route in routes:

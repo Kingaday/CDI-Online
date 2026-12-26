@@ -87,3 +87,7 @@ The built-in menu starts at NEWS/NEWSLIST.HTM. Recursively scanning the HTML fil
 The executable contains GROUP at 0x11B34, POST at 0x11B60, ARTICLE at 0x11C9D and XOVER at 0x11D26. It constructs news: links for article selection and paging. The Pi generates the same group link syntax on /news.htm. Test rec.games.video.classic from both menus, then comp.sys.amiga.misc from the Pi menu to check a group outside the disc index. Handling of web-supplied news: links remains unverified on hardware.
 
 Issue 02 builds links with `post:%s` for composition and a longer form for replies. The posting path includes GROUP, POST, From, X-Mailer, MIME-Version, Content-Type, Newsgroups, optional References, Subject, a dot terminator and a check for a 24x response. An anonymous TLS probe of Mixmin advertised POST and returned 340 in misc.test. The probe disconnected before sending an article.
+
+## Issue 02 mail previews
+
+The 68000 comparisons at 0x10C84, 0x10D78 and 0x10E42 test the message size against 0x1000. The greater-than path selects TOP %d 60 and the other path selects RETR %d. The player contains the text “letter truncated” at 0x3329E. A long header block or an HTML alternative can put short letters over this threshold before the Pi converts them.

@@ -362,6 +362,39 @@ class MailRenderingTests(unittest.TestCase):
         rows = [b'Subject: =0A=', b'', b'Literal =0A=', b'Keep =E9']
         self.assertEqual(g.mail_for_player(rows), rows)
 
+    def test_short_letter_list_and_retr_agree(self):
+        rows = [b'From: Test', b'Subject: Hello', b'X-Transit: hidden', b' folded',
+                b'Content-Type: multipart/alternative; boundary=xyz', b'', b'--xyz',
+                b'Content-Type: text/plain', b'Content-Transfer-Encoding: quoted-printable',
+                b'', b'Greetings from Belgium.', b'--xyz', b'Content-Type: text/html', b'', b'<html>']
+        with patch('gateway.mailbox') as mailbox:
+            remote = mailbox.return_value
+            remote.list.return_value = (b'+OK', [b'1 45126'], 9)
+            remote.top.return_value = (b'+OK', rows, 0)
+            output = io.BytesIO()
+            g.pop_session(io.BytesIO(b'USER u\r\nPASS p\r\nLIST\r\nLIST 1\r\nRETR 1\r\nQUIT\r\n'),
+                          output.write, {})
+            data = output.getvalue()
+            letter = data.split(b' octets\r\n')[1].split(b'\r\n.\r\n')[0] + b'\r\n'
+            self.assertLessEqual(len(letter), 4096)
+            self.assertEqual(data.count(b'1 %d\r\n' % len(letter)), 2)
+            self.assertIn(b'Greetings from Belgium.', letter)
+            self.assertNotIn(b'folded', letter)
+            self.assertNotIn(b'html', letter)
+            remote.top.assert_called_once_with(1, 100)
+            remote.retr.assert_not_called()
+
+    def test_short_letter_requires_complete_body(self):
+        remote = Mock()
+        rows = [b'Subject: Test', b'', b'partial']
+        remote.top.return_value = (b'+OK', rows, 0)
+        self.assertIsNone(g.short_letter(remote, 1, 5000))
+        rows = [b'Received: ' + b'x' * 800] * 6 + rows
+        remote.top.return_value = (b'+OK', rows, 0)
+        self.assertEqual(g.short_letter(remote, 1, g.mail_size(rows)), rows[-3:])
+        rows += [b'y' * 800] * 6
+        self.assertIsNone(g.short_letter(remote, 1, g.mail_size(rows)))
+
     def test_base64_body(self):
         rows = [b'Content-Transfer-Encoding: base64', b'', b'SGVsbG8K']
         self.assertEqual(g.mail_for_player(rows)[-1], b'Hello')

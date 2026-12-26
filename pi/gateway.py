@@ -151,9 +151,71 @@ def mail_for_player(lines, preview=None):
     return result
 
 
+# Issue 02 selects TOP n 60 instead of RETR when LIST reports >4096.
+PLAYER_MAIL_LIMIT = 4096
+
+
+def mail_size(lines):
+    return sum(len(row) + 2 for row in lines)
+
+
+def short_letter(remote, n, original_size):
+    """Only advertise a shorter size if the whole plain text fits."""
+    try:
+        lines = remote.top(n, 100)[1]
+        size = mail_size(lines)
+        if size > LIMIT or b'' not in lines:
+            return
+        if size != original_size:
+            # A partial TOP may contain a complete first alternative followed
+            # by HTML. Require its next MIME boundary before trusting the text.
+            msg = BytesParser(policy=policy.default).parsebytes(b'\r\n'.join(lines))
+            if msg.get_content_type() != 'multipart/alternative' or not msg.is_multipart():
+                return
+            parts = msg.get_payload()
+            if (len(parts) < 2 or parts[0].get_content_type() != 'text/plain'
+                    or msg.get_body(preferencelist=('plain',)) is not parts[0]):
+                return
+        rendered = mail_for_player(lines)
+        split = rendered.index(b'')
+        if rendered is lines:
+            msg = BytesParser(policy=policy.default).parsebytes(b'\r\n'.join(lines))
+            if msg.get_content_type() != 'text/plain':
+                return
+        # Modern transit and signature headers alone can exceed the player limit.
+        compact = []
+        keep = False
+        for row in rendered[:split]:
+            if not row.startswith((b' ', b'\t')):
+                keep = row.partition(b':')[0].lower() in (
+                    b'from', b'to', b'cc', b'reply-to', b'date', b'subject', b'message-id',
+                    b'in-reply-to', b'references', b'mime-version', b'content-type',
+                    b'content-transfer-encoding')
+            if keep:
+                compact.append(row)
+        compact.extend(rendered[split:])
+        if mail_size(compact) <= PLAYER_MAIL_LIMIT:
+            return compact
+    except (poplib.error_proto, ValueError, LookupError, RecursionError, MessageError):
+        return
+
+
 def pop_session(stream, write, cfg):
     def send(data):
         write(data+b'\r\n')
+    # Bound speculative TOP requests and keep compact copies for this login only.
+    letters = {}
+    checked = set()
+
+    def listed_size(n, size):
+        if (PLAYER_MAIL_LIMIT < size <= LIMIT and n not in checked and len(checked) < 8):
+            checked.add(n)
+            letter = short_letter(remote, n, size)
+            if letter is not None:
+                letters[n] = letter
+                dial.event('POP3 compact letter', size, 'to', mail_size(letter), 'bytes')
+        return mail_size(letters[n]) if n in letters else size
+
     user = remote = None
     ready = False
     send(b'+OK CD-i')
@@ -185,7 +247,8 @@ def pop_session(stream, write, cfg):
                 lines = remote.list()[1] if remote else []
                 send(b'+OK %d messages' % len(lines))
                 for item in lines:
-                    send(item)
+                    n, size = map(int, item.split()[:2])
+                    send(b'%d %d' % (n, listed_size(n, size)))
                 send(b'.')
             elif cmd in (b'TOP',b'RETR',b'LIST') and remote:
                 args = arg.split()
@@ -196,24 +259,29 @@ def pop_session(stream, write, cfg):
                 if not n:
                     send(b'-ERR number')
                     continue
-                listing = remote.list(n)
+                original = int(remote.list(n).split()[2]) if n not in letters else 0
                 if cmd == b'LIST':
-                    send(listing)
+                    send(b'+OK %d %d' % (n, listed_size(n, original)))
                     continue
                 preview = None
-                if cmd == b'TOP':
+                if n in letters:
+                    lines = letters[n]
+                    if cmd == b'TOP':
+                        lines = lines[:lines.index(b'') + 1 + min(int(args[1]), 100)]
+                elif cmd == b'TOP':
                     preview = min(int(args[1]), 100)
                     lines = remote.top(n, preview)[1]
-                elif int(listing.split()[2]) <= LIMIT:
+                elif original <= LIMIT:
                     lines = remote.retr(n)[1]
                 else:
                     send(b'-ERR message too large')
                     continue
-                if sum(len(s)+2 for s in lines) > LIMIT:
+                if mail_size(lines) > LIMIT:
                     send(b'-ERR message too large')
                     continue
-                lines = mail_for_player(lines, preview)
-                size = sum(len(s)+2 for s in lines)
+                if n not in letters:
+                    lines = mail_for_player(lines, preview)
+                size = mail_size(lines)
                 if size > LIMIT:
                     send(b'-ERR message too large')
                     continue

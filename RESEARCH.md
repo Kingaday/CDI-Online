@@ -25,13 +25,7 @@ Record the exact player message, elapsed time from CONNECT to hang-up, and which
 
 ## Offline test peer
 
-Copy `lab.py` to the machine terminating SLIP. Python 3 standard library only. Example assumes the server already owns 10.0.0.1 and the CD-i uses 10.0.0.2. Replace both as needed. Run only the services you need on an isolated interface with free ports. Low ports may require elevated privileges.
-
-```sh
-sudo python3 lab.py 10.0.0.1 10.0.0.2 mail web
-```
-
-Set the player's mail server to the numeric server IP if editable. Try `http://10.0.0.1/` in GoTo. To test name resolution, add `dns` to the command and set the name server to 10.0.0.1. Try `http://cdi.test/`. Stop with Ctrl-C. The program accepts only the specified player's source IP, logs command names without arguments, serves one page and simulates an empty mailbox. DNS answers only a short list of lab and UK provider names. It does not forward queries, reconfigure routes, handle the serial login, or implement NNTP.
+The original isolated peer simulated an empty mailbox and served a test page with local DNS. The [Pi gateway](pi/README.md) now handles these services and the serial login.
 
 If packet summaries still show old public destination addresses, the local listeners will never see those requests. Use editable numeric settings first. For fixed destinations, any address translation must be confined to the isolated SLIP ingress and preserve the return path. Avoid assigning the old public addresses on a connected LAN.
 
@@ -55,24 +49,24 @@ All offsets below are hexadecimal relative to the start of the extracted file.
 
 ## Reproduce
 
-Run beside the original ISO. It uses 2352-byte sectors with 2048 data bytes at offset 24. The root is at LBA 2270 and cdi_app at LBA 2840. The optional extraction creates a new file without overwriting an existing copy. Capstone is only needed for disassembly.
+Run from the repository root with the original ISO in that directory. It uses 2352-byte sectors with 2048 data bytes at offset 24. The root is at LBA 2270 and cdi_app at LBA 2840. The optional extraction creates a new file without overwriting an existing copy. Capstone is only needed for disassembly.
 
 ```sh
-python3 disc.py
-python3 disc.py --extract
-python3 trace.py refs c282d422 4eae702c
+python3 research/disc.py
+python3 research/disc.py --extract
+python3 research/trace.py refs c282d422 4eae702c
 python3 -m venv .venv
 .venv/bin/python -m pip install capstone==5.0.9
-.venv/bin/python trace.py 12caa 12cfc
-.venv/bin/python trace.py 9b46 9c2a
-.venv/bin/python trace.py 10766 10930
+.venv/bin/python research/trace.py 12caa 12cfc
+.venv/bin/python research/trace.py 9b46 9c2a
+.venv/bin/python research/trace.py 10766 10930
 ```
 
 Start disassembly on an instruction boundary. Embedded tables, data and unrelocated operands can look like instructions. Initialized data starts at file offset 0x59A0E mapped to A6+0x1116. For example, A6+0x702C maps to file 0x5F924, a JMP to 0x12CAA. No image changes were made. Tests used local simulated requests, without a physical CD-i or modem.
 
 ## Aberdeen in Issue 02
 
-The Aberdeen record at 0x5A98E points to 01224418025 at 0x132B7 and selects provider 0 (Pipex). The branch at 0x124E2 applies cdo%s to the subscriber ID. It does not force the Dutch PPP flag. Start with the SLIP service, checking the actual protocol response on hardware.
+The Aberdeen record at 0x5A98E points to 01224418025 at 0x132B7 and selects provider 0 (Pipex). The branch at 0x124E2 applies cdo%s to the subscriber ID. It does not force the Dutch PPP flag. The Aberdeen profile completed SLIP login and exchanged IPv4 packets on the physical CD-i.
 
 ## PPP selection in Issue 02
 
@@ -80,13 +74,15 @@ The dial lookup at 0x12128 compares number suffixes using pointers five bytes be
 
 At 0x94A2 and 0x94B6, the PPP receiver dispatches IPCP (0x8021) and LCP (0xC021). The IPCP handler at 0x929E checks both status words before calling 0x120DE through A6+0x7032. This is a useful progress breakpoint. The serial prompt parser includes “Start PPP” and a separate binary marker 7F FF 03. The precise preamble required on hardware is unverified. See pi/README.md for the Aberdeen test.
 
+The retired Pi experiment answered the Dutch login with “PPP enabled” because the prompt parser accepts the “abled” suffix. “Start PPP” appeared to trigger another protocol-selection response. The prototype handed the connected serial descriptor to Linux pppd and used an MTU and MRU of 576. Only simulated tests covered this path. The historical implementation is available at commit `10c186c` in `pi/ppp_call.py` and `pi/cdi-ppp.service`. The maintained gateway uses SLIP exclusively.
+
 ## Newsgroups on Issue 02
 
 The built-in menu starts at NEWS/NEWSLIST.HTM. Recursively scanning the HTML files under NEWS finds 4,970 distinct news: targets. The top-level categories are alt, cdo, eunet, misc, rec, sci and uk. NEWS/CDO.HTM lists cdo.cdi, cdo.games, cdo.general and cdo.help. A link on the disc does not establish current server availability.
 
 The executable contains GROUP at 0x11B34, POST at 0x11B60, ARTICLE at 0x11C9D and XOVER at 0x11D26. It constructs news: links for article selection and paging. The Pi generates the same group link syntax on /news.htm. Test rec.games.video.classic from both menus, then comp.sys.amiga.misc from the Pi menu to check a group outside the disc index. Handling of web-supplied news: links remains unverified on hardware.
 
-Issue 02 builds links with `post:%s` for composition and a longer form for replies. The posting path includes GROUP, POST, From, X-Mailer, MIME-Version, Content-Type, Newsgroups, optional References, Subject, a dot terminator and a check for a 24x response. An anonymous TLS probe of Mixmin advertised POST and returned 340 in misc.test. The probe disconnected before sending an article.
+Issue 02 builds links with `post:%s` for composition and a longer form for replies. The posting path includes GROUP, POST, From, X-Mailer, MIME-Version, Content-Type, Newsgroups, optional References, Subject, a dot terminator and a check for a 24x response. An anonymous TLS probe of Mixmin advertised POST and returned 340 in misc.test. The probe disconnected before sending an article. A later hardware session sent an article to `misc.test` from the CD-i. The Pi logged `NNTP POST result 240`, confirming acceptance by Mixmin. This does not establish propagation to other servers.
 
 ## Issue 02 mail previews
 

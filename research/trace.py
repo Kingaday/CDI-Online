@@ -2,7 +2,10 @@
 import sys
 import re
 from hashlib import sha256
-from disc import read, root
+if __package__:
+    from .disc import read, root
+else:
+    from disc import read, root
 
 a = read(*root['cdi_app'])
 if sha256(a).hexdigest() != '50cf5b11f21859ab3f3aa270604f82f68ce8d17993061cb34977b9dd69e5c049':

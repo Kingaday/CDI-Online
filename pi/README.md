@@ -1,6 +1,6 @@
 # CD-i dial-in gateway for Raspberry Pi OS
 
-This prototype handles one private modem call at a time. The Pi answers the Dell modem, authenticates the player, exchanges PPP or SLIP over serial and uses nftables to bring the disc's old service addresses back to local listeners. The Pi opens separate Internet connections for mail and selected websites. No router port forwarding, general IP forwarding or ISO modification is needed.
+This prototype handles one private modem call at a time. The Pi answers the Dell modem, completes the login prompts, exchanges SLIP packets over serial and uses nftables to bring the disc's old service addresses back to local listeners. The Pi opens separate Internet connections for mail and selected websites. No router port forwarding, general IP forwarding or ISO modification is needed.
 
 ## Raspberry Pi 3 B+ quick start
 
@@ -16,7 +16,62 @@ cd cdi-pi
 sh setup.sh
 ```
 
-The installer uses sudo for packages, the service account and system files. It prints serial ports before opening the editor. Set device to the Dell port, replace CHANGE_ME with a unique local password, keep user 12345 and leave the remote mail host empty. Save and exit. The preflight sends ATZ and the initialization string to the specified device. It leaves the service stopped. If a check fails, correct the settings with `sudoedit /etc/cdi.toml`, then rerun `sudo -u cdi /usr/bin/python3 /opt/cdi/preflight.py`. A successful probe confirms AT command handling only. Skip the manual installation below and go to section 3 for the SLIP call. Use the Aberdeen number 01224418025 only on the isolated link.
+The installer uses sudo for packages, the service account and system files. It prints serial ports before opening the editor. Set `device` to the Dell port and leave the remote mail host empty. The template includes a public Usenet sender. Clear it with `post_as = ""` for read-only access or use your own public address. Save and exit. The preflight sends ATZ and the initialization string to the specified device. It leaves the service stopped. If a check fails, correct the settings with `sudoedit /etc/cdi.toml`, then rerun `sudo -u cdi /usr/bin/python3 /opt/cdi/preflight.py`. A successful probe confirms AT command handling only. Skip the manual installation below and go to section 3 for the SLIP call. Use the Aberdeen number 01224418025 only on the isolated link.
+
+## Updating a working SLIP installation with mail and news
+
+Use this procedure between calls on an existing SLIP installation. Extract the new ZIP into a fresh directory, then run the commands below from that directory. Skip `setup.sh` on upgrades. The commands back up the installed software and configuration, install the matching Python modules including `web.py`, and verify that `/etc/cdi.toml` is unchanged.
+
+**Check the modem connection first.** The Pi accepts any dial-in and POP3 credentials. Anyone with access to the line can use the configured services, including deleting real mail. Keep the modems directly connected on a private line.
+
+```sh
+python3 -m unittest -v &&
+backup=$(sudo mktemp -d /var/backups/cdi-XXXXXXXX) &&
+sudo cp -a /opt/cdi /etc/cdi.toml "$backup/" &&
+echo "Backup saved in $backup" &&
+sudo systemctl stop cdi.service &&
+sudo install -m 755 network /opt/cdi/ &&
+sudo install -m 644 web.py mail.py news.py dial.py tone.py preflight.py gateway.py /opt/cdi/ &&
+sudo cmp /etc/cdi.toml "$backup/cdi.toml" &&
+sudo -u cdi python3 /opt/cdi/preflight.py &&
+sudo systemctl start cdi.service
+```
+
+Save the backup path. If a command fails, check its output before continuing. Follow [the first call procedure](#3-first-aberdeen-call) to check the updated gateway with your existing configuration.
+
+### Configuration
+
+Edit `/etc/cdi.toml` with `sudoedit /etc/cdi.toml`. Keep all four section headings, even when `[sites]` is empty.
+
+| Section | What to keep |
+|---|---|
+| `[modem]` | Serial device, answer mode, timing, dial tone and SLIP settings. |
+| `[mail]` | Provider `host`, `user`, `password` and optional `smtp_host`. Keep the provider password on the Pi. |
+| `[sites]` | Any direct sites you use. FrogFind works with an empty table. |
+| `[news]` | Server, group pattern, favorites, size limit and public sender. Keep `post_as = ""` for read-only access. |
+
+After a successful call, remove the obsolete `[local]` section and its contents, plus `local_user` and `local_password` under `[mail]`. The gateway ignores those settings. Remove `example.org` and `neverssl.com` only if you no longer use them as direct sites. The CD-i can keep its existing dummy values.
+
+Check the section names without displaying passwords, then restart between calls.
+
+```sh
+sudo -u cdi python3 -c "import tomllib; print(list(tomllib.load(open('/etc/cdi.toml', 'rb'))))" &&
+sudo systemctl restart cdi.service
+sudo journalctl -fu cdi.service
+```
+
+### Rollback
+
+In the same shell, use the backup from the upgrade. In a new shell, first set `backup` to the saved directory path. This restores the previous software and replaces any configuration edits made since the backup.
+
+```sh
+sudo test -f "$backup/cdi/gateway.py" &&
+sudo test -f "$backup/cdi.toml" &&
+sudo systemctl stop cdi.service &&
+sudo cp -a "$backup/cdi/." /opt/cdi/ &&
+sudo cp -a "$backup/cdi.toml" /etc/cdi.toml &&
+sudo systemctl start cdi.service
+```
 
 ## 1. Check the physical link first
 
@@ -33,7 +88,7 @@ lsusb
 ls -l /dev/serial/by-id/ /dev/ttyACM* /dev/ttyUSB*
 python3 --version
 sudo apt update
-sudo apt install ppp python3-serial nftables iproute2 tcpdump
+sudo apt install python3-serial nftables iproute2 usbutils
 python3 -m unittest -v
 ```
 
@@ -41,23 +96,21 @@ The Dell needs a Linux driver exposing a usable serial modem with AT commands an
 
 ### Version 2 profile
 
-Select the first number **01224418025** (Aberdeen) on the CD-i, using tone dialing on the isolated line. The Pi answers on detection of dialing and does not check the number. The disc maps this entry to Pipex, provider 0. Enter subscriber ID **12345**. The CD-i adds the cdo prefix. Use the local test password you set in /etc/cdi.toml. Never reuse that password for the Pi or your email provider. If protocol selection is available choose SLIP. This is the first test based on the disc code. Saved settings could change the protocol.
+Select the first number **01224418025** (Aberdeen) on the CD-i, using tone dialing on the isolated line. The Pi answers on detection of dialing and does not check the number. The disc maps this entry to Pipex, provider 0. Enter any subscriber ID and password the player accepts, for example **12345** and **DDDDD**. The Pi prompts for both and discards the replies. Use dummy values because the modem link carries them in plain text. If protocol selection is available choose SLIP. This profile was verified on Issue 02 hardware. Saved settings could change the protocol.
 
-### Existing installation
-
-From the newly extracted directory run `sudo python3 aberdeen.py` to update only the two local login values in /etc/cdi.toml. It prompts for a new local password and preserves serial and upstream mail settings. If using the old PPP service, stop and disable it with `sudo systemctl disable --now cdi-ppp.service`. Then go to section 3. No new installation is needed.
+**Access control.** Anyone who can call the modem can read and permanently delete mail, send messages and post to Usenet when those services are configured. Keep the line private, including on a PBX.
 
 ## 2. Install and configure
 
-Use a dedicated Pi with no conflicting 10.77.0.1 or 10.77.0.2 address, cdi0 interface or cdi_gateway nft table. Commands assume a fresh installation. The PPP launcher and network setup run as root. The web, DNS and mail handlers run as the cdi user. Keep /opt/cdi and the config writable only by root.
+Use a dedicated Pi with no conflicting 10.77.0.1 or 10.77.0.2 address, cdi0 interface or cdi_gateway nft table. Commands assume a fresh installation. Network setup runs as root. The gateway runs as the cdi user. Keep /opt/cdi and the config writable only by root.
 
 ```sh
 sudo adduser --system --group --no-create-home cdi
 sudo adduser cdi dialout
 sudo install -d -m 755 /opt/cdi
-sudo install -m 644 gateway.py mail.py news.py dial.py tone.py ppp_call.py preflight.py /opt/cdi/
+sudo install -m 644 gateway.py web.py mail.py news.py dial.py tone.py preflight.py /opt/cdi/
 sudo install -m 755 network /opt/cdi/
-sudo install -m 644 cdi.service cdi-ppp.service /etc/systemd/system/
+sudo install -m 644 cdi.service /etc/systemd/system/
 sudo test -e /etc/cdi.toml || sudo install -o root -g cdi -m 640 example.toml /etc/cdi.toml
 sudo systemctl daemon-reload
 sudoedit /etc/cdi.toml
@@ -66,7 +119,7 @@ sudo -u cdi python3 /opt/cdi/gateway.py /etc/cdi.toml --probe
 
 Probe sends ATZ and the configured initialization string. It resets the active modem settings. Expect “Modem ready”. If the combined command returns ERROR check the modem manual for supported DTR and carrier settings. Port speed is the USB serial rate, independent of the negotiated telephone speed.
 
-Leave the mail host empty on the first test. Keep answer = "tone" and select the correct Dell serial device. The local password travels over the isolated line in clear text.
+Leave the mail host empty on the first test. Keep answer = "tone" and select the correct Dell serial device. The dummy dial-in password travels over the isolated line in clear text.
 
 ## 3. First Aberdeen call
 
@@ -75,9 +128,9 @@ sudo systemctl restart cdi.service
 sudo journalctl -fu cdi.service
 ```
 
-Wait for “Sending dial tone” before dialing. The gateway expects login, password and protocol responses. If “Expected SLIP” appears, check the player's saved protocol. The separate cdi-ppp service implements a Dutch login format which does not match Aberdeen. If the player stalls at the protocol prompt, try protocol_prompt = false in /etc/cdi.toml and restart cdi.service. To check for traffic use `sudo tcpdump -ni cdi0 -tttt ip` while the service is running.
+Wait for “Sending dial tone” before dialing. The gateway expects login, password and protocol responses. If “Expected SLIP” appears, check the player's saved protocol. If the player stalls at the protocol prompt, try protocol_prompt = false in /etc/cdi.toml and restart cdi.service. To check for traffic use `sudo tcpdump -ni cdi0 -tttt ip` while the service is running.
 
-Read the journal from the top. Timestamps are seconds from process startup. CONNECT confirms carrier only. An unanswered prompt points to the login exchange. “Local login accepted” means the Pi sent the SLIP banner. “First inbound SLIP IPv4 packet” confirms the player sent IP data, and a DNS, HTTP or POP3 event confirms the request reached a local handler. DCD low means the modem reported loss of carrier. “Pi dropping DTR” is local cleanup, including after a timeout. The gateway omits login values and packet contents. Share just the timestamped events if troubleshooting.
+Read the journal from the top. Timestamps are seconds from process startup. CONNECT confirms carrier only. An unanswered prompt points to the login exchange. “Dial-in prompts complete, switching to SLIP” means the Pi sent the SLIP banner. “First inbound SLIP IPv4 packet” confirms the player sent IP data, and a DNS, HTTP or POP3 event confirms the request reached a local handler. DCD low means the modem reported loss of carrier. “Pi dropping DTR” is local cleanup, including after a timeout. The gateway omits login values and packet contents. Share just the timestamped events if troubleshooting.
 
 Use 10.77.0.2 for the player, 10.77.0.1 for DNS and mail where editable. The Pi intercepts the link's UDP 53 and TCP ports 25 and 110 even with fixed provider addresses. It locally answers the old ping to 194.130.212.34 through Linux ICMP. Check that your firewall permits this traffic. The news name resolves locally and the Pi intercepts TCP 119.
 
@@ -85,15 +138,7 @@ Open http://10.77.0.1/ or http://www.cd-online.co.uk/ on the player. Both open t
 
 ## Usenet settings
 
-For an existing Aberdeen installation, copy gateway.py, mail.py, news.py and network from this directory into the Pi login home directory. Before restarting, use `sudoedit /etc/cdi.toml` to copy the complete [news section from example.toml](example.toml) into your installed configuration. Replace only the news section if it already exists. Keep your modem, login and mail settings. Between calls, run the following on the Pi.
-
-```sh
-cd ~
-sudo install -m 644 mail.py news.py gateway.py /opt/cdi/ &&
-sudo install -m 755 network /opt/cdi/ &&
-sudo systemctl restart cdi.service
-sudo journalctl -fu cdi.service
-```
+If an older configuration lacks `[news]`, copy that section from [example.toml](example.toml) and clear the prefilled `post_as` value before starting the gateway. Preserve your existing favorites and sender if you already have this section.
 
 The standalone check uses the first favorite (normally rec.games.video.classic) and never posts. Pass the TOML file explicitly, for example `python3 news.py example.toml` from the package directory. To test the installed configuration, run `sudo -u cdi python3 /opt/cdi/news.py /etc/cdi.toml`.
 
@@ -107,19 +152,19 @@ Use the [news section in example.toml](example.toml) to configure the service. A
 | `limit` | Maximum incoming post or reader response size in bytes. Use `131072` for 128 KiB. |
 | `post_as` | Public sender address. Empty keeps reading only. The picker lists only the configured favorites, including misc.test in the example. |
 
-By default, the Pi connects anonymously to news.mixmin.net over verified TLS on port 563. Leave the Aberdeen news settings unchanged. The local reader allows GROUP, XOVER (up to 200 numbers) and ARTICLE. It defaults to a response limit of 128 KiB and status lines to 8192 bytes. It blocks credentials. Posting is disabled by default. Mixmin sees group and article requests. Articles retain their original encoding.
+By default, the Pi connects anonymously to news.mixmin.net over verified TLS on port 563. Leave the Aberdeen news settings unchanged. The local reader allows GROUP, XOVER (up to 200 numbers) and ARTICLE. It defaults to a response limit of 128 KiB and status lines to 8192 bytes. It blocks credentials. A nonempty `post_as` enables posting. The example file has a sender filled in. Mixmin sees group and article requests. Articles retain their original encoding.
 
 Choose **Usenet newsgroups** on the homepage or open http://10.77.0.1/news.htm. Select a favorite or enter a group name, press Go and follow the generated link. The original disc menu also works as a source of links. Try rec.games.video.classic first. Look for NNTP GROUP 211, XOVER 224 and ARTICLE 220 in the journal. A 411 means the server lacks that group. If web links do nothing, try the same group from the disc's rec menu.
 
 ### Optional public posting
 
-Keep `gateway.py`, `mail.py` and `news.py` together in the installed directory. In `sudoedit /etc/cdi.toml`, edit only the post_as line in the existing [news] section. Use an address you are willing to publish. Set `post_as = ""` for read-only access.
+Keep `gateway.py`, `web.py`, `mail.py` and `news.py` together in the installed directory. In `sudoedit /etc/cdi.toml`, edit only the post_as line in the existing [news] section. Use an address you are willing to publish. Set `post_as = ""` for read-only access.
 
 ```toml
 post_as = "reader@example.invalid"
 ```
 
-Restart `cdi.service` between calls. Open **Usenet newsgroups** and choose **Post** beside **misc.test** for a public test. The disc also has its own post and reply controls. The local form links use the disc's `post:` scheme. The player must select the group via NNTP GROUP before POST. Hardware testing of the compose and reply screens is pending.
+Restart `cdi.service` between calls. Open **Usenet newsgroups** and choose **Post** beside **misc.test** for a public test. The disc also has its own post and reply controls. The local form links use the disc's `post:` scheme. The player must select the group via NNTP GROUP before POST. Mixmin accepted a post from the physical CD-i in `misc.test`. Usenet replies have not been verified separately.
 
 Sending makes the subject, message and configured address public. Mixmin may add identifying headers. The gateway replaces the CD-i From field, preserves reply References and accepts one selected group per message. Use plain ASCII text. The default maximum incoming article size is 128 KiB with lines up to 998 characters before dot stuffing. Omit lines containing only a period if the player does not escape them.
 
@@ -131,11 +176,9 @@ The gateway serves FrogFind by default for the CD-Online login homepage and the 
 
 The gateway sends submitted searches and reader URLs to [FrogFind](https://frogfind.com/) over HTTPS. Use only public URLs and ordinary searches. Keep passwords, private links and sensitive queries out of this form. FrogFind handles external pages. The Pi removes styles, images, scripts and forms from the returned results and keeps up to 2048 short link or page entries in memory per call. Some articles may exceed the size limit or be unavailable. Other configured website links still use the original direct routing.
 
-## Comparing a fresh page with the original
-
-Open http://10.77.0.1/live1.htm using Goto. Compare the six-digit number on screen with the Live example journal event. This numeric address avoids the old domain lookup and uses a separate path. The preview extracts the live title and text. Original HTML serves the exact same fetched body on a new numbered path. Only the last example.org response is held in memory. Change the digit in live1.htm to repeat.
-
 ## Testing the Pi web connection without dialing
+
+For an optional direct test, add `"example.org" = "https"` under `[sites]` in `/etc/cdi.toml`. Existing site entries still work. For packet troubleshooting only, install tcpdump with `sudo apt install tcpdump`.
 
 From the installed folder run `sudo -u cdi python3 /opt/cdi/gateway.py /etc/cdi.toml --check-web example.org`. The process checks a configured origin with the same fetch function as the live gateway. It leaves the serial device and service alone. For DNS errors check the Pi's resolver and Internet connection. For certificate errors compare the printed UTC time to the correct time and check the Pi's CA certificates. Keep TLS verification enabled. A successful result verifies the Pi can fetch the page. The journal separately reports successful writes to the player and failures.
 
@@ -145,14 +188,13 @@ From the installed folder run `sudo -u cdi python3 /opt/cdi/gateway.py /etc/cdi.
 
 ### Receiving email
 
-Enable POP3 access at the provider. Keep the CD-i’s local login and original mail server settings. Edit the existing `[mail]` section in `/etc/cdi.toml` on the Pi. Keep provider credentials out of the repository and off the player.
+Enable POP3 access at the provider. Keep the original mail server settings on the CD-i and use dummy login values. Edit the existing `[mail]` section in `/etc/cdi.toml` on the Pi. Keep provider credentials out of the repository and off the player.
 
 | Setting | Value |
 | --- | --- |
 | `host` | POP3 hostname, e.g. `mail.eclipso.de`. Leave empty for a simulated empty mailbox. |
 | `user` | Provider login. Use the full email address for eclipso and for SMTP. |
 | `password` | Password accepted by the provider for mail clients. |
-| `local_user`, `local_password` | Optional overrides if the player sends different POP3 credentials from the dial-in login. |
 | `smtp_host` | Optional [outgoing mail server](#sending-email). |
 
 The Pi connects using verified TLS on port 995 and POP3 USER/PASS. OAuth-only accounts require an adapter. Restart `cdi.service` between calls after changing settings.
@@ -175,21 +217,13 @@ The CD-i stores only 60 characters of the sender and alters angle brackets. The 
 
 ### Sending email
 
-For an existing installation with working POP3 and Usenet, copy `mail.py`, `gateway.py` and `network` from the same revision to the Pi login directory. Between calls, run these commands on the Pi.
-
-```sh
-sudo install -m 644 ~/mail.py ~/gateway.py /opt/cdi/
-sudo install -m 755 ~/network /opt/cdi/
-sudoedit /etc/cdi.toml
-```
-
-Add the following line inside the existing `[mail]` section for [eclipso](https://www.eclipso.eu/pop3-imap-smtp-settings/). Keep the existing POP3 settings. Other providers need authenticated implicit TLS on port 465 with the same login for both services. The username must be the full sender address. Leave smtp_host empty or omit it to disable sending.
+Run `sudoedit /etc/cdi.toml`. Add the following line inside the existing `[mail]` section for [eclipso](https://www.eclipso.eu/pop3-imap-smtp-settings/). Keep the existing POP3 settings. Other providers need authenticated implicit TLS on port 465 with the same login for both services. The username must be the full sender address. Leave smtp_host empty or omit it to disable sending.
 
 ```toml
 smtp_host = "mail.eclipso.de"
 ```
 
-Test the provider login without submitting mail. After a successful check, restart the service so the new network rules take effect.
+Test the provider login without submitting mail. After a successful check, restart the service to enable the SMTP listener.
 
 ```sh
 sudo -u cdi python3 /opt/cdi/gateway.py /etc/cdi.toml --check-smtp &&
@@ -197,7 +231,7 @@ sudo systemctl restart cdi.service
 sudo journalctl -fu cdi.service
 ```
 
-Keep the original CD-i server and local credentials. Only the authenticated private modem link should have access. On that link the player submits plain text without separate SMTP authentication. Anyone with dial-in access can send as the configured account. The Pi rebuilds the message with your actual email address as From and sends to one ASCII recipient. It treats the CD-i subject and body as Latin-1, converts to UTF-8 and limits incoming message data to 256 KiB. No attachments or additional recipients are supported.
+Keep the original CD-i server settings and use dummy credentials. Keep the modem on an isolated cable accessible only to trusted users. On that link the player submits plain text without separate SMTP authentication. Anyone with dial-in access can send as the configured account. The Pi rebuilds the message with your actual email address as From and sends to one ASCII recipient. It treats the CD-i subject and body as Latin-1, converts to UTF-8 and limits incoming message data to 256 KiB. No attachments or additional recipients are supported.
 
 For a first test, compose a short plain-text message addressed to yourself. Look for `SMTP provider accepted message` and check webmail for delivery. If the journal reports an unknown outcome, check delivery before retrying. The Pi has no outbound queue and never retries automatically. Provider acceptance does not guarantee delivery.
 
@@ -205,7 +239,7 @@ For a first test, compose a short plain-text message addressed to yourself. Look
 
 Add trusted hostnames to [sites] using the example format. Always type http:// on the CD-i. The Pi uses the configured upstream scheme per host, validates HTTPS certificates, and serves the result to the player over the private cleartext link. The local DNS server gives each configured origin a distinct 198.18.1.x address. Linux SO_ORIGINAL_DST recovers this address after translation, even for HTTP/1.0 requests without Host. Unknown DNS names fail locally. Only GET is supported. Small direct HTML, plain text, JPEG and GIF responses up to 256 KiB work best. Same-host redirects and gzip responses are supported. Cross-host redirects, JS rendering, HTTPS links on the player, forms, cookies, headers for authentication and modern page conversion are outside this prototype. Avoid entering sensitive information or visiting untrusted sites on this legacy browser.
 
-## 5. Automatic answering for SLIP only
+## 5. Automatic answering
 
 Use answer = "tone" for the DreamPi wiring or "ring" for a PBX. Set carrier = true after verifying that the modem drops DCD on disconnect. The service recreates the interface and starts a fresh process five seconds after each call. Check logs for configuration errors before leaving it running.
 
@@ -219,8 +253,10 @@ Restart with `sudo systemctl restart cdi` after edits. Stop automatic answering 
 
 ## Hardware result for Issue 02
 
-The Raspberry Pi 3 B+ and RD02-D400 on `/dev/ttyACM0` established SLIP using the Aberdeen profile. The first logged IPv4 packet went to the original mail server at `194.130.212.34:110`.
+The Raspberry Pi 3 B+ and RD02-D400 on `/dev/ttyACM0` established SLIP using the Aberdeen profile. The first logged IPv4 packet went to the original mail server at `194.130.212.34:110`. The player displayed the FrogFind homepage and logo. Usenet reading worked and Mixmin accepted a post to `misc.test` with status 240.
 
-With eclipso, the player reported new mail, displayed sender and subject, opened messages and stopped showing literal quoted-printable line markers after decoding. Composing, replying and deleting a message on the server worked on hardware. The “letter truncated” warning persists. PPP remains unverified.
+The gateway was tested on the same hardware after upgrading and again after removing the obsolete credentials and sample site entries. The working configuration retained `[modem]`, `[mail]`, `[sites]` and `[news]`.
+
+With eclipso, the player reported new mail, displayed sender and subject, opened messages and stopped showing literal quoted-printable line markers after decoding. Composing, replying and deleting a message on the server worked on hardware. The “letter truncated” warning persists.
 
 Run `python3 -m unittest -v` from the `pi` directory for offline tests. These use simulated mailboxes and do not send or delete real mail.

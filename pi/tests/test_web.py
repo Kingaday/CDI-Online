@@ -1,0 +1,163 @@
+import io
+import socket
+import tomllib
+import unittest
+from unittest.mock import Mock, patch
+
+import gateway
+import news
+import web
+
+
+class DirectWebTest(unittest.TestCase):
+    def test_http10(self):
+        cfg = {'sites': {'example.org': 'https'}}
+        client = Mock()
+        client.makefile.return_value = io.BytesIO(b'GET /index HTTP/1.0\r\n\r\n')
+        client.getsockopt.return_value = b'\0'*4+socket.inet_aton('198.18.1.1')+b'\0'*8
+        srv = Mock(server_address=(gateway.PI, 8080), cfg=cfg,names=gateway.addresses(cfg))
+        with patch('web.fetch',return_value=('text/plain',b'ok')) as upstream, patch.object(socket,'SOL_IP',0,create=True):
+            web.Web(client, ('10.77.0.2',1234),srv)
+            upstream.assert_called_once_with('example.org','https','/index')
+            client.sendall.assert_any_call(b'ok')
+
+    def test_private(self):
+        with patch('socket.getaddrinfo', return_value=[(2,1,6,'',('192.168.1.1',0))]):
+            with self.assertRaises(ValueError):
+                web.fetch('example.org','https','/')
+
+class WebFetchTest(unittest.TestCase):
+    def setUp(self):
+        dns = patch('socket.getaddrinfo', return_value=[(2,1,6,'',('93.184.216.34',0))])
+        dns.start()
+        self.addCleanup(dns.stop)
+        conn = patch('web.http.client.HTTPSConnection')
+        self.http = conn.start().return_value
+        self.addCleanup(conn.stop)
+
+    def test_follow_and_decode(self):
+        move = Mock(status=301)
+        move.getheader.return_value = '/page'
+        html = Mock(status=200)
+        html.headers.get_content_type.return_value = 'text/html'
+        html.getheader.return_value = 'gzip'
+        html.read.return_value = web.gzip.compress(b'hello')
+        self.http.getresponse.side_effect = [move, html]
+        self.assertEqual(web.fetch('example.org','https','/'),('text/html',b'hello'))
+        self.assertEqual(self.http.request.call_args.args[1], '/page')
+
+    def test_block_external(self):
+        move = self.http.getresponse.return_value
+        move.status = 302
+        move.getheader.return_value = 'https://other.example/'
+        with self.assertRaisesRegex(web.WebError,'blocked'):
+            web.fetch('example.org','https','/')
+
+    def test_diagnostics(self):
+        for error, label in [(socket.gaierror(),'DNS'),(TimeoutError(),'timed out'),
+                             (web.ssl.SSLError(),'TLS'),(web.WebError('HTTP 403'),'403')]:
+            with patch('web.fetch',side_effect=error), patch('sys.stdout',new_callable=io.StringIO) as log:
+                self.assertEqual(web.check_web('example.org','https'),1)
+                self.assertIn(label,log.getvalue())
+
+
+class FrogFindTest(unittest.TestCase):
+    def setUp(self):
+        with open('example.toml', 'rb') as src:
+            self.news = news.Settings.from_config(tomllib.load(src))
+        self.store = web.FrogStore()
+
+    def test_form_and_result(self):
+        import re
+        page = b'<head><style>css</style></head><body><form>buttons</form><a href="/read?a=foo&amp;k=AbC">Result</a><script>hidden</script></body>'
+        with patch('web.fetch',side_effect=[('text/html',page),('text/html',b'<p>Article</p>')]) as fetch:
+            data = web.frog_request(self.store,'/frog.htm?q=Philips+CD-i')
+            fetch.assert_called_with('frogfind.com','https','/?q=Philips+CD-i')
+            for excluded in (b'css',b'hidden',b'buttons',b'AbC'):
+                self.assertNotIn(excluded,data)
+            url = re.search(rb'10[.]77[.]0[.]1(/f[0-9a-f]{8}[.]htm)">Result',data)[1]
+            self.assertIn(b'Article',web.frog_request(self.store,url.decode()))
+            fetch.assert_called_with('frogfind.com','https','/read?a=foo&k=AbC')
+
+    def test_local_menu_without_original_destination(self):
+        from types import SimpleNamespace
+        srv = SimpleNamespace(server_address=(gateway.PI, 8080), cfg={'sites':{}},names={},news=self.news,frog=self.store)
+        client = Mock()
+        client.makefile.return_value = io.BytesIO(b'GET /frog.htm HTTP/1.0\r\n\r\n')
+        client.getsockopt.side_effect = OSError()
+        with patch.object(socket,'SOL_IP',0,create=True):
+            web.Web(client, ('10.77.0.2',1234),srv)
+        client.sendall.assert_any_call(web.FROG_START)
+
+    def homepage_request(self, address, path):
+        from types import SimpleNamespace
+        srv = SimpleNamespace(server_address=(gateway.PI, 8080), cfg={'sites':{}},names={},news=self.news,frog=self.store)
+        client = Mock()
+        client.makefile.return_value = io.BytesIO(b'GET '+path+b' HTTP/1.0\r\n\r\n')
+        client.getsockopt.return_value = b'\0'*4+socket.inet_aton(address)+b'\0'*8
+        with patch.object(socket,'SOL_IP',0,create=True):
+            web.Web(client, ('10.77.0.2',1234),srv)
+        return b''.join(call.args[0] for call in client.sendall.call_args_list)
+
+    def test_login_homepage(self):
+        for addr in [gateway.PI,web.OLD]:
+            for path in [b'/', b'/INDEX.HTM', b'/frog.htm']:
+                reply = self.homepage_request(addr,path)
+                self.assertEqual(reply.split(b'\r\n\r\n',1)[1],web.FROG_START)
+                self.assertNotIn(b'example.org',reply)
+                self.assertIn(b'http://10.77.0.1/frog.gif',reply)
+                self.assertIn(b'name="q"',reply)
+
+    def test_news_picker(self):
+        self.assertIn(b'http://10.77.0.1/news.htm', web.FROG_START)
+        for addr in [gateway.PI, web.OLD]:
+            self.assertIn(b'news:rec.games.video.classic', self.homepage_request(addr, b'/news.htm'))
+            self.assertIn(b'href="news:comp.lang.python"',
+                          self.homepage_request(addr, b'/news.htm?group=comp.lang.python'))
+
+    def test_homepage_credits(self):
+        self.assertIn(b'Powered by DuckDuckGo | v2.0', web.FROG_START)
+        for link, label, target in [
+            ('about', 'About FrogFind', '/about'),
+            ('retro', '<b>Action Retro</b>', '/read?a=https%3A%2F%2Fyoutube.com%2FActionRetro'),
+            ('mac84', '<b>Mac84</b>', '/read?a=https%3A%2F%2Fwww.youtube.com%2Fmac84')]:
+            path = '/' + link + '.htm'
+            self.assertIn(f'href="http://10.77.0.1{path}">{label}</a>'.encode(),web.FROG_START)
+            with patch('web.fetch',return_value=('text/html',b'<p>Source page</p>')) as fetch:
+                self.assertIn(b'Source page',self.homepage_request(gateway.PI,path.encode()))
+                fetch.assert_called_once_with('frogfind.com','https',target)
+
+    def test_frog_logo(self):
+        gif = b'GIF89a'+web.struct.pack('<HH',174,80)+b'\x00'*3
+        with patch('web.fetch',return_value=('image/gif',gif)) as fetch:
+            for _ in range(2):
+                reply = self.homepage_request(gateway.PI,b'/frog.gif')
+                self.assertIn(b'Content-Type: image/gif',reply)
+                self.assertTrue(reply.endswith(gif))
+            fetch.assert_called_once_with('frogfind.com','https','/img/frogfind.gif')
+
+    def test_logo_failure(self):
+        with patch('web.fetch',side_effect=TimeoutError):
+            self.assertIn(b'404',self.homepage_request(gateway.PI,b'/frog.gif'))
+            self.assertIn(web.FROG_START,self.homepage_request(web.OLD,b'/'))
+
+    def test_reader(self):
+        with patch('web.fetch',return_value=('text/html',b'<a href="/read?a=foo&amp;k=abc">Continue</a>')) as fetch:
+            self.assertIn(b'Continue',web.frog_request(self.store,'/frog.htm?q=https%3A%2F%2Fexample.org%2F'))
+            fetch.assert_called_once_with('frogfind.com','https','/read?a=https%3A%2F%2Fexample.org%2F')
+        self.assertIsNone(web.frog_link('//other.example/read?a=foo'))
+        self.assertIsNone(web.frog_link('javascript:alert(1)'))
+
+    def test_paging(self):
+        import re
+        with patch('web.fetch',return_value=('text/html',b'word '*1000+b'last')) as fetch:
+            first = web.frog_request(self.store,'/philips.htm')
+            url = re.search(rb'10[.]77[.]0[.]1(/f[0-9a-f]{8}[.]htm)">Next',first)[1]
+            self.assertIn(b'last',web.frog_request(self.store,url.decode()))
+            self.assertEqual(fetch.call_count,1)
+        with self.assertRaises(web.WebError):
+            web.frog_request(web.FrogStore(),url.decode())
+
+
+if __name__ == '__main__':
+    unittest.main()

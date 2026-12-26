@@ -9,7 +9,6 @@ import mail
 class MailSessionTests(unittest.TestCase):
     def setUp(self):
         self.cfg = {
-            'local': {'user': '12345', 'password': 'local'},
             'mail': {'host': 'pop.example.org', 'user': 'remote', 'password': 'secret'},
         }
 
@@ -32,16 +31,35 @@ class MailSessionTests(unittest.TestCase):
             self.assertNotIn(b'-ERR', output.getvalue())
             self.assertNotIn(b'secret', output.getvalue())
 
-    def test_invalid_local_login_never_contacts_provider(self):
+    def test_player_values_never_reach_provider(self):
+        for login in (b'USER anyone\r\nPASS anything\r\n', b'USER\r\nPASS\r\n'):
+            with self.subTest(login=login), patch('mail.poplib.POP3_SSL') as tls:
+                output = io.BytesIO()
+                mail.pop_session(io.BytesIO(login + b'QUIT\r\n'), output.write, self.cfg)
+                tls.return_value.user.assert_called_once_with('remote')
+                tls.return_value.pass_.assert_called_once_with('secret')
+                self.assertNotIn(b'-ERR', output.getvalue())
+
+    def test_incomplete_exchange_never_contacts_provider(self):
         with patch('mail.poplib.POP3_SSL') as tls:
             output = io.BytesIO()
-            commands = b'USER cdo12345\r\nPASS wrong\r\nDELE 1\r\nQUIT\r\n'
+            commands = b'PASS anything\r\nUSER anyone\r\nDELE 1\r\nQUIT\r\n'
             mail.pop_session(io.BytesIO(commands), output.write, self.cfg)
             tls.assert_not_called()
-            self.assertIn(b'-ERR', output.getvalue())
+            self.assertEqual(output.getvalue().count(b'-ERR login required'), 2)
+
+    def test_provider_rejection_closes_connection(self):
+        with patch('mail.poplib.POP3_SSL') as tls:
+            tls.return_value.pass_.side_effect = mail.poplib.error_proto('denied')
+            output = io.BytesIO()
+            commands = b'USER anyone\r\nPASS anything\r\nDELE 1\r\nQUIT\r\n'
+            mail.pop_session(io.BytesIO(commands), output.write, self.cfg)
+            tls.return_value.close.assert_called_once_with()
+            tls.return_value.dele.assert_not_called()
+            self.assertIn(b'-ERR mailbox unavailable', output.getvalue())
 
     def test_empty_mailbox_no_provider(self):
-        self.cfg['mail']['host'] = ''
+        self.cfg = {'mail': {'host': ''}}
         with patch('mail.poplib.POP3_SSL') as tls:
             output = io.BytesIO()
             commands = b'USER cdo12345\r\nPASS local\r\nSTAT\r\nLIST\r\nDELE 1\r\nQUIT\r\n'

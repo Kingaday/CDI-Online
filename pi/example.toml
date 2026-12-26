@@ -5,14 +5,8 @@ answer = "tone" # tone for DreamPi hardware, ring for PBX, manual for interactiv
 tone_hz = [350, 440]
 answer_delay = 8
 carrier = true
-protocol_prompt = true # SLIP only
-ppp_debug = false # temporary local diagnosis only
+protocol_prompt = true # Ask the player to confirm SLIP after login
 init = "ATE0Q0V1&C1&D2S0=0"
-
-# Issue 02 Aberdeen 01224418025 (Pipex). Select on the CD-i only.
-[local]
-user = "12345"
-password = "CHANGE_ME"
 
 [mail]
 # Empty host gives a working empty test mailbox.
@@ -23,13 +17,10 @@ password = ""
 # For eclipso set smtp_host = "mail.eclipso.de". Empty disables sending.
 smtp_host = ""
 # Bin + sync deletes mail on the POP3 server after a successful QUIT.
-# Override if the POP3 client uses different local credentials
-# local_user = "cdo12345"
-# local_password = "..."
 
 [sites]
-"example.org" = "https"
-"neverssl.com" = "http"
+# Optional direct sites, one per line. FrogFind works with this table empty.
+# "example.org" = "https"
 
 [news]
 host = "news.mixmin.net" # NNTP over TLS on port 563

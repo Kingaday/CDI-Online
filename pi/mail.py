@@ -4,7 +4,6 @@ from email.errors import MessageError
 from email.message import EmailMessage
 from email.parser import BytesParser
 from email.utils import formatdate, make_msgid
-import hmac
 from itertools import islice
 import poplib
 import quopri
@@ -22,13 +21,8 @@ MAX_PREVIEW_LINES = 100
 MAX_COMPACT_CHECKS = 10
 
 
-def mailbox(cfg, user, password):
+def mailbox(cfg):
     mail = cfg['mail']
-    local_user = mail.get('local_user', cfg['local']['user'])
-    accepted = dial.matches(user, local_user) or hmac.compare_digest(user, ('h'+local_user).encode('ascii'))
-    if not accepted or not hmac.compare_digest(
-            password, mail.get('local_password', cfg['local']['password']).encode('ascii')):
-        raise PermissionError
     if not mail['host']:
         return None
     remote = poplib.POP3_SSL(mail['host'], 995, timeout=15, context=ssl.create_default_context())
@@ -211,7 +205,8 @@ def pop_session(stream, write, cfg):
                 dial.event('POP3 compact letter', size, 'to', mail_size(letter), 'bytes')
         return mail_size(letters[n]) if n in letters else size
 
-    user = remote = None
+    remote = None
+    user_seen = False
     ready = False
     send(b'+OK CD-i')
     try:
@@ -238,11 +233,12 @@ def pop_session(stream, write, cfg):
                 send(b'+OK bye')
                 return
             if not ready:
-                if cmd == b'USER' and arg:
-                    user = arg
+                # The isolated link is trusted. Only the command order matters.
+                if cmd == b'USER':
+                    user_seen = True
                     send(b'+OK')
-                elif cmd == b'PASS' and user:
-                    remote = mailbox(cfg, user, arg)
+                elif cmd == b'PASS' and user_seen:
+                    remote = mailbox(cfg)
                     ready = True
                     send(b'+OK')
                 else:

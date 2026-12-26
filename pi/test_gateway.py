@@ -64,33 +64,20 @@ class TestGateway(unittest.TestCase):
                 for value in (uid,pw,b'12345',b'local'):
                     self.assertNotIn(value.decode(),log.getvalue())
 
-    def test_ppp_login(self):
+    def test_reject_unknown_protocol(self):
         port = Mock()
-        port.read.side_effect = io.BytesIO(b'h12345@cd-online.nl\rlocal\r').read
-        dial.login(port,self.cfg,ppp=True)
+        port.read.side_effect = io.BytesIO(b'cdo12345\rlocal\rother\r').read
+        with self.assertRaisesRegex(ValueError, 'Expected SLIP'):
+            dial.login(port, self.cfg)
+        port.write.assert_called_with(b'\r\nProtocol:')
+
+    def test_login_without_protocol_prompt(self):
+        self.cfg['modem']['protocol_prompt'] = False
+        port = Mock()
+        port.read.side_effect = io.BytesIO(b'cdo12345\rlocal\r').read
+        dial.login(port, self.cfg)
         self.assertEqual([x.args[0] for x in port.write.call_args_list],
-                         [b'\r\nlogin:',b'\r\nPassword:',b'\r\nPPP enabled\r\n'])
-
-    def test_reject_wrong_ppp_password(self):
-        port = Mock()
-        port.read.side_effect = io.BytesIO(b'h12345@cd-online.nl\rbad\r').read
-        with self.assertRaises(PermissionError):
-            dial.login(port,self.cfg,ppp=True)
-        self.assertEqual(port.write.call_count,2)
-
-    def test_ppp_handoff(self):
-        import ppp_call
-        port = Mock()
-        port.fileno.return_value = 7
-        with patch('ppp_call.subprocess.run') as run:
-            run.return_value.returncode = 0
-            ppp_call.negotiate(port,self.cfg)
-            self.assertEqual(run.call_args.kwargs['stdin'],7)
-            args = run.call_args.args[0]
-            self.assertIn('10.77.0.1:10.77.0.2',args)
-            self.assertNotIn('debug',args)
-            self.assertNotIn('local',args)
-            self.assertEqual(args[args.index('ifname')+1],'cdi0')
+                         [b'\r\nlogin:', b'\r\nPassword:', b'\r\n10.77.0.2 MTU is 1006\r\n'])
 
     def test_slip(self):
         data = bytes(range(256))*3

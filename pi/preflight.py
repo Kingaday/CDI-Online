@@ -1,4 +1,4 @@
-"""Run as cdi before starting either modem service. Never dial or answer."""
+"""Run as cdi before starting the modem service. Never dial or answer."""
 import json
 from pathlib import Path
 import subprocess

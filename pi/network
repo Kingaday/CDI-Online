@@ -4,19 +4,17 @@ marker=/run/cdi-gateway.active
 if [ "$1" = cleanup ] && [ ! -f "$marker" ]; then exit 0; fi
 if [ "$1" = down ] || [ "$1" = cleanup ]; then
     [ -f "$marker" ] || exit 1
-    if [ "$(cat "$marker")" = up ]; then ip tuntap del dev cdi0 mode tun; fi
+    ip tuntap del dev cdi0 mode tun
     nft delete table ip cdi_gateway
     rm -f "$marker"
     exit
 fi
-[ "$1" = up ] || [ "$1" = ppp ]
+[ "$1" = up ]
 [ ! -e /sys/class/net/cdi0 ]
 if nft list table ip cdi_gateway >/dev/null 2>&1; then exit 1; fi
-if [ "$1" = up ]; then
 ip tuntap add dev cdi0 mode tun user cdi
 trap 'ip tuntap del dev cdi0 mode tun' EXIT
 ip addr add 10.77.0.1 peer 10.77.0.2/32 dev cdi0
-fi
 nft -f - <<'NFT'
 table ip cdi_gateway {
     chain pre {
@@ -43,10 +41,7 @@ table ip cdi_gateway {
     }
 }
 NFT
-trap 'nft delete table ip cdi_gateway' EXIT
-if [ "$1" = up ]; then
 trap 'nft delete table ip cdi_gateway; ip tuntap del dev cdi0 mode tun' EXIT
 ip link set cdi0 mtu 1006 up
-fi
-echo "$1" > "$marker"
+: > "$marker"
 trap - EXIT

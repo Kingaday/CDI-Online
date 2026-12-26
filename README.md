@@ -31,7 +31,7 @@ Set a dedicated local password when the installer opens /etc/cdi.toml. Use the s
 
 **Upgrading from an earlier version?** Bin and sync can now permanently delete messages from the POP3 server. [SMTP sending](pi/README.md#sending-email) is enabled by setting `smtp_host` in the existing `[mail]` section.
 
-Issue 02 can still display **letter truncated**, even on short messages. Check webmail for the complete text. The alternative PPP service still needs hardware verification.
+Issue 02 can still display **letter truncated**, even on short messages. Check webmail for the complete text.
 
 [FrogFind](https://frogfind.com/about) was built by [Action Retro](https://youtube.com/ActionRetro), with the logo by [Mac84](https://www.youtube.com/mac84) and search powered by DuckDuckGo. Modem handling was informed by [DreamPi](https://github.com/Kazade/dreampi). The gateway fetches the logo at runtime.
 

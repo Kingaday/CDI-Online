@@ -83,7 +83,7 @@ The gateway source is under `pi/` in the repository. The ZIP contains the conten
 | File in the package | Installed location | Role |
 |---|---|---|
 | `cdi.service` | `/etc/systemd/system/cdi.service` | Active SLIP service, privileges, startup, cleanup and retry. |
-| `network` | `/opt/cdi/network` | Shell script for the virtual interface, addresses, NAT and firewall. Tracks the active mode in `/run/cdi-gateway.active`. |
+| `network` | `/opt/cdi/network` | Shell script for the virtual interface, addresses, NAT and firewall. Records successful setup in `/run/cdi-gateway.active`. |
 | `mail.py` | `/opt/cdi/mail.py` | POP3 authentication, TLS connection, listing, previews, retrieval and MIME conversion. Forwards DELE to the provider, cancels with RSET and commits pending deletions on QUIT. Also handles outbound SMTP, sender replacement and TLS login. |
 | `news.py` | `/opt/cdi/news.py` | Group picker, NNTP bridge and live reader check. |
 | `gateway.py` | `/opt/cdi/gateway.py` | Main process, DNS, HTTP, FrogFind, upstream fetches and browser tests. |
@@ -91,8 +91,6 @@ The gateway source is under `pi/` in the repository. The ZIP contains the conten
 | `tone.py` | `/opt/cdi/tone.py` | Voice-mode dial tone and keypad digit detection. |
 | `example.toml` | Copied to `/etc/cdi.toml` | Configuration template. The installed file holds actual settings. Protect any real mailbox credentials. |
 | `preflight.py` | `/opt/cdi/preflight.py` | Checks local settings, TUN, routes and the serial port. Sends modem initialization commands. Run with the service stopped. |
-| `cdi-ppp.service` | `/etc/systemd/system/cdi-ppp.service` | Alternative PPP service. Conflicts with the working SLIP service. |
-| `ppp_call.py` | `/opt/cdi/ppp_call.py` | Experimental Dutch login and handoff to Linux pppd. Launches the application listeners separately as `cdi`. |
 | `setup.sh` | Installer folder only | Fresh installation, dependencies, tests, service account, file copies and preflight. |
 | `aberdeen.py` | Installer folder only | Optional migration of installed local login values using the template ID and a prompted password. Preserves modem and mail settings. |
 | `test_mail.py` | Installer folder only | Simulated POP3, SMTP, MIME conversion and deletion tests. |
@@ -155,6 +153,6 @@ sudo systemctl restart cdi.service
 
 ## Evidence and limits
 
-The Version 2 hardware logs confirm modem carrier, local login, SLIP, a TCP connection to the POP3 handler, DNS requests and HTTP requests. The player displayed the simplified live example page and FrogFind homepage with the logo. The full search and reader path was tested from the Mac. A completed search on the player, the most recent credits layout, automatic homepage refresh and PPP still need hardware confirmation. The CD-i received, sent, replied to and deleted real eclipso mail. The player still displays “letter truncated” for some messages. The Version 1 footage does not establish a successful IP session. The former 502 cause remains unresolved.
+The Version 2 hardware logs confirm modem carrier, local login, SLIP, a TCP connection to the POP3 handler, DNS requests and HTTP requests. The player displayed the simplified live example page and FrogFind homepage with the logo. The full search and reader path was tested from the Mac. A completed search on the player, the most recent credits layout, and automatic homepage refresh still need hardware confirmation. The CD-i received, sent, replied to and deleted real eclipso mail. The player still displays “letter truncated” for some messages. The Version 1 footage does not establish a successful IP session. The former 502 cause remains unresolved.
 
 The gateway does not implement unrestricted Internet routing. If SMTP is enabled, the CD-i dial-in account can send as the configured mailbox. It uses plaintext protocols on the isolated link. Replace the placeholder password in the installed configuration. Keep it separate from real accounts.

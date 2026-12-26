@@ -83,14 +83,11 @@ def response(port, prompt):
     return value
 
 
-def login(port, cfg, ppp=False):
+def login(port, cfg):
     account = cfg['local']
     user = response(port, 'login')
     password = response(port, 'Password')
     accepted = matches(user, account['user'])
-    if ppp:
-        expected = 'h' + account['user'] + '@cd-online.nl'
-        accepted = hmac.compare_digest(user, expected.encode('ascii'))
     secret = account['password'].encode('ascii')
     password_ok = hmac.compare_digest(password, secret)
     if not accepted or not password_ok:
@@ -98,9 +95,7 @@ def login(port, cfg, ppp=False):
         event('Login check | subscriber ID', 'OK' if accepted else 'MISMATCH',
               '| password', 'OK' if password_ok else 'MISMATCH')
         if not accepted:
-            if user.startswith(b'h') and user.endswith(b'@cd-online.nl'):
-                event('Dutch login format detected. Verify the selected provider.')
-            elif user.startswith(b'cdo'):
+            if user.startswith(b'cdo'):
                 event('Pipex prefix detected. Check the subscriber ID on both devices.')
             elif hmac.compare_digest(user, b's'+account['user'].encode('ascii')):
                 event('Unexpected lowercase protocol prefix on subscriber ID')
@@ -113,15 +108,8 @@ def login(port, cfg, ppp=False):
         if user.strip() != user or password.strip() != password:
             event('Leading or trailing whitespace in login exchange')
         raise PermissionError('Local dial-in login failed')
-    if ppp:
-        # State 5 accepts the 'abled' terminal marker. Avoid 'Start PPP',
-        # which asks the CD-i to transmit another protocol-selection string.
-        port.write(b'\r\nPPP enabled\r\n')
-        return
     if cfg['modem']['protocol_prompt']:
         protocol = response(port, 'Protocol').lower()
-        if protocol == b'ppp':
-            event('Player requested PPP on the SLIP service')
         if protocol != b'slip':
             raise ValueError('Expected SLIP')
     port.write(b'\r\n10.77.0.2 MTU is 1006\r\n')
@@ -153,7 +141,7 @@ def bridge(port, tun, carrier):
         os.write(tun, ip)
 
 
-def call(cfg, probe=False, handoff=None):
+def call(cfg, probe=False):
     import serial
     m = cfg['modem']
     with serial.Serial(m['device'], m['baud'], timeout=.25, write_timeout=20,
@@ -182,9 +170,6 @@ def call(cfg, probe=False, handoff=None):
             expect(port, b'CONNECT', 90)
             event('Carrier connected')
             time.sleep(.8)
-            if handoff is not None:
-                login(port, cfg, ppp=True)
-                return handoff(port, cfg)
             with open('/dev/net/tun', 'r+b', buffering=0) as tun:
                 fcntl.ioctl(tun, 0x400454ca, struct.pack('16sH22x', b'cdi0', 0x1001))
                 login(port, cfg)

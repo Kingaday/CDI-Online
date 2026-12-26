@@ -72,13 +72,15 @@ Start disassembly on an instruction boundary. Embedded tables, data and unreloca
 
 ## Aberdeen in Issue 02
 
-The Aberdeen record at 0x5A98E points to 01224418025 at 0x132B7 and selects provider 0 (Pipex). The branch at 0x124E2 applies cdo%s to the subscriber ID. It does not force the Dutch PPP flag. Start with the SLIP service, checking the actual protocol response on hardware.
+The Aberdeen record at 0x5A98E points to 01224418025 at 0x132B7 and selects provider 0 (Pipex). The branch at 0x124E2 applies cdo%s to the subscriber ID. It does not force the Dutch PPP flag. The Aberdeen profile completed SLIP login and exchanged IPv4 packets on the physical CD-i.
 
 ## PPP selection in Issue 02
 
 The dial lookup at 0x12128 compares number suffixes using pointers five bytes before the end of each string. Avoid shorter test numbers. At 0x1222C–0x12260, provider 1 plus a subscriber ID starting with a decimal digit or the prefix uib selects provider 12. Its jump-table entry at 0x127BC goes to 0x12512. That branch sets A6+0x13C2 to 1 at 0x12524 and formats h%s@%s using cd-online.nl. This flag selects PPP handling at 0x9952. It can also be populated from saved settings. Interface language alone cannot identify the protocol.
 
 At 0x94A2 and 0x94B6, the PPP receiver dispatches IPCP (0x8021) and LCP (0xC021). The IPCP handler at 0x929E checks both status words before calling 0x120DE through A6+0x7032. This is a useful progress breakpoint. The serial prompt parser includes “Start PPP” and a separate binary marker 7F FF 03. The precise preamble required on hardware is unverified. See pi/README.md for the Aberdeen test.
+
+The retired Pi experiment answered the Dutch login with “PPP enabled” because the prompt parser accepts the “abled” suffix. “Start PPP” appeared to trigger another protocol-selection response. The prototype handed the connected serial descriptor to Linux pppd and used an MTU and MRU of 576. Only simulated tests covered this path. The historical implementation is available at commit `10c186c` in `pi/ppp_call.py` and `pi/cdi-ppp.service`. The maintained gateway uses SLIP exclusively.
 
 ## Newsgroups on Issue 02
 

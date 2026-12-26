@@ -5,7 +5,6 @@ import gzip
 import io
 from urllib.parse import urljoin, urlsplit, parse_qs, urlencode, quote
 from collections import OrderedDict
-import sys
 import contextlib
 import html
 from html.parser import HTMLParser
@@ -487,12 +486,6 @@ class Private:
     allow_reuse_address = True
     daemon_threads = True
 
-    def server_bind(self):
-        if getattr(self, 'freebind', False):
-            # Linux IP_FREEBIND. pppd assigns the local address after IPCP.
-            self.socket.setsockopt(socket.IPPROTO_IP, getattr(socket, 'IP_FREEBIND', 15), 1)
-        super().server_bind()
-
     def verify_request(self, request, addr):
         return addr[0] == '10.77.0.2'
 
@@ -509,7 +502,6 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('config')
     parser.add_argument('--probe', action='store_true')
-    parser.add_argument('--serve', action='store_true')
     parser.add_argument('--check-smtp', action='store_true', help='Test SMTP login without sending mail')
     parser.add_argument('--check-web', metavar='SITE', help='Fetch a configured site without opening the modem')
     args = parser.parse_args()
@@ -537,22 +529,13 @@ def main():
                 parser.error('Check mail.smtp_host, mail.user (full email address) and mail.password')
             listeners.append((TCP, 8025, mail.SMTP))
         for cls, port, handler in listeners:
-            srv = stack.enter_context(cls((PI,port),handler,bind_and_activate=False))
+            srv = stack.enter_context(cls((PI, port), handler))
             srv.news = news_settings
-            srv.freebind = args.serve
-            srv.server_bind()
-            srv.server_activate()
             srv.cfg, srv.names = cfg, addresses(cfg)
             if handler is Web:
                 srv.frog = FrogStore()
             threading.Thread(target=srv.serve_forever,daemon=True).start()
-        if args.serve:
-            pipe = sys.stdout
-            sys.stdout = sys.stderr
-            print('ready', file=pipe, flush=True)
-            threading.Event().wait()
-        else:
-            dial.call(cfg)
+        dial.call(cfg)
 
 
 if __name__ == '__main__':

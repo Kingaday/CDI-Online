@@ -5,8 +5,7 @@ answer = "tone" # tone for DreamPi hardware, ring for PBX, manual for interactiv
 tone_hz = [350, 440]
 answer_delay = 8
 carrier = true
-protocol_prompt = true # SLIP only
-ppp_debug = false # temporary local diagnosis only
+protocol_prompt = true # Ask the player to confirm SLIP after login
 init = "ATE0Q0V1&C1&D2S0=0"
 
 # Issue 02 Aberdeen 01224418025 (Pipex). Select on the CD-i only.

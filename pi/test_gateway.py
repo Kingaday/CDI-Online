@@ -307,5 +307,45 @@ class AberdeenTest(unittest.TestCase):
         self.assertEqual(tomllib.loads(result),dict(tomllib.loads(text),local=values))
         self.assertEqual(aberdeen.update(result,values),result)
 
+class MailRenderingTests(unittest.TestCase):
+    def test_eclipso_style_preview_and_full(self):
+        rows = [b'From: user@example.org', b'Subject: Test', b'Content-Type: text/plain;',
+                b' charset=utf-8', b'Content-Transfer-Encoding: quoted-printable', b'',
+                b'Hello=0A=', b'caf=C3=A9=0A=', b'.dot=3D']
+        with patch('gateway.mailbox') as mailbox:
+            remote = mailbox.return_value
+            remote.list.return_value = b'+OK 1 200'
+            remote.top.return_value = remote.retr.return_value = (b'+OK', rows, 200)
+            output = io.BytesIO()
+            g.pop_session(io.BytesIO(b'USER u\r\nPASS p\r\nTOP 1 2\r\nRETR 1\r\nQUIT\r\n'),
+                          output.write, {})
+            data = output.getvalue()
+            self.assertEqual(data.count(b'From: user@example.org\r\nSubject: Test'), 2)
+            self.assertEqual(data.count(b'Hello\r\ncaf\xe9\r\n'), 2)
+            self.assertEqual(data.count(b'..dot=\r\n'), 1)
+            self.assertNotIn(b'=0A', data)
+            self.assertNotIn(b'quoted-printable', data)
+            remote.top.assert_called_once_with(1, 2)
+
+    def test_partial_multipart_preview(self):
+        rows = [b'Content-Type: multipart/alternative; boundary=xyz', b'', b'--xyz',
+                b'Content-Type: text/plain', b'Content-Transfer-Encoding: quoted-printable',
+                b'', b'one=0A=', b'two=0A=']
+        self.assertEqual(g.mail_for_player(rows)[-2:], [b'one', b'two'])
+        rows += [b'--xyz', b'Content-Type: text/html', b'', b'<b>Duplicate</b>', b'--xyz--']
+        self.assertEqual(g.mail_for_player(rows)[-2:], [b'one', b'two'])
+
+    def test_unencoded_literal_or_unknown_charset(self):
+        rows = [b'Subject: Literal', b'', b'Keep =0A=']
+        self.assertEqual(g.mail_for_player(rows), rows)
+        rows[:0] = [b'Content-Type: text/plain; charset=unknown123',
+                    b'Content-Transfer-Encoding: quoted-printable']
+        self.assertEqual(g.mail_for_player(rows), rows)
+
+    def test_base64_body(self):
+        rows = [b'Content-Transfer-Encoding: base64', b'', b'SGVsbG8K']
+        self.assertEqual(g.mail_for_player(rows)[-1], b'Hello')
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -1,8 +1,12 @@
 """Private CD-i gateway for Python 3.11+ on Linux."""
 import argparse
 import datetime
+from email import policy
+from email.errors import MessageError
+from email.parser import BytesParser
 import gzip
 import io
+from itertools import islice
 from urllib.parse import urljoin, urlsplit, parse_qs, urlencode, quote
 from collections import OrderedDict
 import sys
@@ -90,6 +94,50 @@ def mailbox(cfg, user, password):
         raise
 
 
+def mail_for_player(lines, preview=None):
+    """Decode the inline plain-text part, including partial TOP responses."""
+    if b'' not in lines:
+        return lines
+    split = lines.index(b'')
+    if split + 1 == len(lines):
+        return lines
+    try:
+        msg = BytesParser(policy=policy.default).parsebytes(b'\r\n'.join(lines) + b'\r\n')
+        part = msg.get_body(preferencelist=('plain',))
+        if part is None:
+            return lines
+        encoding = str(part.get('Content-Transfer-Encoding', '')).strip().lower()
+        if part is msg and encoding not in ('quoted-printable', 'base64'):
+            return lines
+        if encoding not in ('', '7bit', '8bit', 'quoted-printable', 'base64'):
+            return lines
+        payload = part.get_payload(decode=True)
+        if payload is None:
+            return lines
+        text = payload.decode(part.get_content_charset() or 'latin-1', errors='replace')
+    except (ValueError, LookupError, RecursionError, MessageError):
+        return lines
+
+    # Keep the original sender, subject and folded headers byte-for-byte.
+    result = []
+    skip = False
+    for row in lines[:split]:
+        if not row.startswith((b' ', b'\t')):
+            skip = row.partition(b':')[0].lower().startswith(b'content-')
+        if not skip:
+            result.append(row)
+    result.extend([b'Content-Type: text/plain; charset=iso-8859-1',
+                   b'Content-Transfer-Encoding: 8bit', b''])
+    body = text.replace('\r\n', '\n').replace('\r', '\n').replace('\x00', '').removesuffix('\n')
+    rows = body.encode('latin-1', errors='replace').split(b'\n')
+    # Decoding soft breaks can produce lines longer than the original POP3 wire lines.
+    chunks = (row[start:start + 998] for row in rows
+              for start in range(0, max(1, len(row)), 998))
+    result.extend(islice(chunks, preview))
+    dial.event('POP3 decoded plain text', encoding or 'unencoded')
+    return result
+
+
 def pop_session(stream, write, cfg):
     def send(data):
         write(data+b'\r\n')
@@ -139,17 +187,24 @@ def pop_session(stream, write, cfg):
                 if cmd == b'LIST':
                     send(listing)
                     continue
+                preview = None
                 if cmd == b'TOP':
-                    lines = remote.top(n, min(int(args[1]), 100))[1]
+                    preview = min(int(args[1]), 100)
+                    lines = remote.top(n, preview)[1]
                 elif int(listing.split()[2]) <= LIMIT:
                     lines = remote.retr(n)[1]
                 else:
                     send(b'-ERR message too large')
                     continue
+                if sum(len(s)+2 for s in lines) > LIMIT:
+                    send(b'-ERR message too large')
+                    continue
+                lines = mail_for_player(lines, preview)
                 size = sum(len(s)+2 for s in lines)
                 if size > LIMIT:
                     send(b'-ERR message too large')
                     continue
+                dial.event('POP3', cmd.decode('ascii'), size, 'bytes')
                 send(b'+OK %d octets' % size)
                 for s in lines:
                     send(b'.'+s if s.startswith(b'.') else s)

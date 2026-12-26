@@ -150,6 +150,6 @@ sudo systemctl restart cdi.service
 
 ## Evidence and limits
 
-The Version 2 hardware logs confirm modem carrier, local login, SLIP, a TCP connection to the POP3 handler, DNS requests and HTTP requests. The player displayed the simplified live example page and FrogFind homepage with the logo. The full search and reader path was tested from the Mac. A completed search on the player, the most recent credits layout, automatic homepage refresh, real provider mail and PPP still need hardware confirmation. The Version 1 footage does not establish a successful IP session. The former 502 cause remains unresolved.
+The Version 2 hardware logs confirm modem carrier, local login, SLIP, a TCP connection to the POP3 handler, DNS requests and HTTP requests. The player displayed the simplified live example page and FrogFind homepage with the logo. The full search and reader path was tested from the Mac. A completed search on the player, the most recent credits layout, automatic homepage refresh and PPP still need hardware confirmation. The CD-i opened real POP3 mail from eclipso. The Version 1 footage does not establish a successful IP session. The former 502 cause remains unresolved.
 
 The gateway does not send SMTP mail or implement unrestricted Internet routing. It uses plaintext protocols on the isolated link. Replace the placeholder password in the installed configuration. Keep it separate from real accounts.

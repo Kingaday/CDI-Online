@@ -9,6 +9,7 @@ import news
 def settings(**overrides):
     with open('example.toml', 'rb') as src:
         cfg = tomllib.load(src)
+    cfg['news']['post_as'] = ''  # Reader tests are independent of the installed sender.
     cfg['news'].update(overrides)
     return news.Settings.from_config(cfg)
 

@@ -33,7 +33,7 @@ lsusb
 ls -l /dev/serial/by-id/ /dev/ttyACM* /dev/ttyUSB*
 python3 --version
 sudo apt update
-sudo apt install python3-serial nftables iproute2 tcpdump
+sudo apt install python3-serial nftables iproute2 usbutils
 python3 -m unittest -v
 ```
 
@@ -131,11 +131,9 @@ The gateway serves FrogFind by default for the CD-Online login homepage and the 
 
 The gateway sends submitted searches and reader URLs to [FrogFind](https://frogfind.com/) over HTTPS. Use only public URLs and ordinary searches. Keep passwords, private links and sensitive queries out of this form. FrogFind handles external pages. The Pi removes styles, images, scripts and forms from the returned results and keeps up to 2048 short link or page entries in memory per call. Some articles may exceed the size limit or be unavailable. Other configured website links still use the original direct routing.
 
-## Comparing a fresh page with the original
-
-Open http://10.77.0.1/live1.htm using Goto. Compare the six-digit number on screen with the Live example journal event. This numeric address avoids the old domain lookup and uses a separate path. The preview extracts the live title and text. Original HTML serves the exact same fetched body on a new numbered path. Only the last example.org response is held in memory. Change the digit in live1.htm to repeat.
-
 ## Testing the Pi web connection without dialing
+
+For an optional direct test, add `"example.org" = "https"` under `[sites]` in `/etc/cdi.toml`. Existing site entries still work. For packet troubleshooting only, install tcpdump with `sudo apt install tcpdump`.
 
 From the installed folder run `sudo -u cdi python3 /opt/cdi/gateway.py /etc/cdi.toml --check-web example.org`. The process checks a configured origin with the same fetch function as the live gateway. It leaves the serial device and service alone. For DNS errors check the Pi's resolver and Internet connection. For certificate errors compare the printed UTC time to the correct time and check the Pi's CA certificates. Keep TLS verification enabled. A successful result verifies the Pi can fetch the page. The journal separately reports successful writes to the player and failures.
 

@@ -74,7 +74,7 @@ FrogFind provides the external search and reading service. The Pi supplies the l
 
 **Navigation.** The Pi targets roughly 3,000 characters of content per page before navigation. Next within an article can serve a stored page without another Internet request. A results link to a new search page can trigger a new fetch. The process stores up to 2,048 short links and pages in memory. Links expire after eviction or a new call. The browser may retain an older page independently.
 
-**Diagnostics.** `/live1.htm` shows a simplified live example.org response. Its numbered Original HTML link serves the last fetched body unchanged. An HTTP 200 log records a successful write by the Pi. The television is the final check for browser compatibility.
+An HTTP 200 log records a successful write by the Pi. The television is the final check for browser compatibility.
 
 ## Source and installed files
 
@@ -103,12 +103,11 @@ The gateway source is under `pi/` in the repository. The ZIP contains the conten
 |---|---|
 | `main`, `Private`, `TCP`, `UDP` | Listener lifecycle, address binding and allowed player address. |
 | `addresses`, `answer`, `DNS` | Local hostname table and DNS packet handling. |
-| `Web.do_GET` | Maps an incoming destination and path to the homepage, logo, reader, diagnostics or a configured site. |
+| `Web.do_GET` | Maps an incoming destination and path to the homepage, logo, reader or a configured site. |
 | `FROG_START`, `frog_logo` | Homepage layout, links, credits and GIF caching. |
 | `frog_query`, `frog_link`, `frog_request` | Search terms, URLs, accepted result destinations and FrogFind requests. |
 | `FrogPage`, `FrogStore` | HTML filtering, short links and pages kept in memory. |
 | `fetch`, `web_reason`, `check_web` | Public IPv4 lookup, HTTP or verified HTTPS requests, response limits, redirects and error reporting. |
-| `ExampleText`, `live_example` | Simplified example.org comparison page. |
 
 ### Other files on the Mac
 
@@ -117,7 +116,6 @@ The gateway source is under `pi/` in the repository. The ZIP contains the conten
 | Issue 02 ISO | Original raw CD-i image used for analysis. The Pi does not mount it. |
 | `disc.py` | Reads the Issue 02 root directory and optionally extracts `cdi_app.bin`. |
 | `trace.py` | Checks the executable's hash, finds byte patterns and disassembles 68000 code using Capstone. |
-| `lab.py` | Early standalone test server. Keep it separate from the installed gateway. |
 | Top-level `README.md` | Reverse-engineering notes, offsets and protocol evidence. |
 | `IMG_0467.MOV`, `IMG_6556.MOV` | Version 1 dialing footage and the later Version 2 browser test. Both recordings stay outside Git. |
 | `cdi-pi.zip` | Transfer package. No ISO, recordings or live Pi configuration required. |
@@ -141,7 +139,7 @@ sudo journalctl -fu cdi.service
 ip -4 addr show cdi0
 sudo nft list table ip cdi_gateway
 
-# Check an upstream site without dialing
+# After adding "example.org" = "https" under [sites]
 sudo -u cdi python3 /opt/cdi/gateway.py /etc/cdi.toml --check-web example.org
 # Optional SMTP login test without sending a message
 sudo -u cdi python3 /opt/cdi/gateway.py /etc/cdi.toml --check-smtp

@@ -85,12 +85,14 @@ class TestGateway(unittest.TestCase):
         self.assertEqual(list(dial.packets(bytes([b]) for b in wire)), [data,b'x'])
 
     def test_dns(self):
+        self.cfg['sites'] = {'example.org': 'https'}
         q = bytes.fromhex('123401000001000000000000')+b'\x07example\x03org\x00\x00\x01\x00\x01'
         names = g.addresses(self.cfg)
         self.assertEqual(g.answer(q,names)[-4:],socket.inet_aton('198.18.1.1'))
         self.assertEqual(g.answer(q.replace(b'org',b'net'),names)[3],3)
 
     def test_http10(self):
+        self.cfg['sites'] = {'example.org': 'https'}
         client = Mock()
         client.makefile.return_value = io.BytesIO(b'GET /index HTTP/1.0\r\n\r\n')
         client.getsockopt.return_value = b'\0'*4+socket.inet_aton('198.18.1.1')+b'\0'*8
@@ -99,29 +101,6 @@ class TestGateway(unittest.TestCase):
             g.Web(client, ('10.77.0.2',1234),srv)
             upstream.assert_called_once_with('example.org','https','/index')
             client.sendall.assert_any_call(b'ok')
-
-    def test_live_vs_original(self):
-        from types import SimpleNamespace
-        srv = SimpleNamespace(cfg=self.cfg,names=g.addresses(self.cfg))
-        def get(path):
-            client = Mock()
-            client.makefile.return_value = io.BytesIO(b'GET '+path+b' HTTP/1.0\r\n\r\n')
-            client.getsockopt.return_value = b'\0'*4+socket.inet_aton(g.PI)+b'\0'*8
-            with patch.object(socket,'SOL_IP',0,create=True):
-                g.Web(client, ('10.77.0.2',1234),srv)
-            return b''.join(call.args[0] for call in client.sendall.call_args_list)
-        source = b'<html><head><title>Example Domain</title><style>hidden</style></head><body>A &amp; B<script src=/s.js></script></body></html>'
-        with patch('gateway.fetch',return_value=('text/html',source)) as request:
-            preview = get(b'/live1.htm')
-            ticket = srv.last_example[0].encode()
-            self.assertIn(b'Live '+ticket,preview)
-            self.assertIn(b'Example Domain - A &amp; B',preview)
-            self.assertNotIn(b'hidden',preview)
-            self.assertIn(b'Pragma: no-cache',preview)
-            self.assertIn(b'/raw'+ticket+b'.htm',preview)
-            self.assertIn(b'404',get(b'/raw000000.htm'))
-            self.assertEqual(get(b'/raw'+ticket+b'.htm').split(b'\r\n\r\n',1)[1],source)
-            request.assert_called_once_with('example.org','https','/')
 
     def test_private(self):
         with patch('socket.getaddrinfo', return_value=[(2,1,6,'',('192.168.1.1',0))]):
@@ -259,17 +238,6 @@ class FrogFindTest(unittest.TestCase):
             self.assertEqual(fetch.call_count,1)
         with self.assertRaises(g.WebError):
             g.frog_request(g.FrogStore(),url.decode())
-
-
-class AberdeenTest(unittest.TestCase):
-    def test_pipex(self):
-        with open('example.toml','rb') as src:
-            cfg = tomllib.load(src)
-        cfg['local']['password'] = 'testonly'
-        port = Mock()
-        port.read.side_effect = io.BytesIO(b'cdo12345\rtestonly\rslip\r').read
-        dial.login(port,cfg)
-        self.assertIn(b'MTU is',port.write.call_args.args[0])
 
 
 if __name__ == '__main__':

@@ -17,7 +17,7 @@ if getent passwd cdi >/dev/null || getent group cdi >/dev/null; then
     exit 1
 fi
 sudo apt update
-sudo apt install python3-serial nftables iproute2 tcpdump usbutils
+sudo apt install python3-serial nftables iproute2 usbutils
 /usr/bin/python3 -m unittest -v
 sudo adduser --system --group --no-create-home cdi
 sudo adduser cdi dialout

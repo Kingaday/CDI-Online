@@ -25,13 +25,7 @@ Record the exact player message, elapsed time from CONNECT to hang-up, and which
 
 ## Offline test peer
 
-Copy `lab.py` to the machine terminating SLIP. Python 3 standard library only. Example assumes the server already owns 10.0.0.1 and the CD-i uses 10.0.0.2. Replace both as needed. Run only the services you need on an isolated interface with free ports. Low ports may require elevated privileges.
-
-```sh
-sudo python3 lab.py 10.0.0.1 10.0.0.2 mail web
-```
-
-Set the player's mail server to the numeric server IP if editable. Try `http://10.0.0.1/` in GoTo. To test name resolution, add `dns` to the command and set the name server to 10.0.0.1. Try `http://cdi.test/`. Stop with Ctrl-C. The program accepts only the specified player's source IP, logs command names without arguments, serves one page and simulates an empty mailbox. DNS answers only a short list of lab and UK provider names. It does not forward queries, reconfigure routes, handle the serial login, or implement NNTP.
+The original isolated peer simulated an empty mailbox and served a test page with local DNS. The [Pi gateway](pi/README.md) now handles these services and the serial login.
 
 If packet summaries still show old public destination addresses, the local listeners will never see those requests. Use editable numeric settings first. For fixed destinations, any address translation must be confined to the isolated SLIP ingress and preserve the return path. Avoid assigning the old public addresses on a connected LAN.
 

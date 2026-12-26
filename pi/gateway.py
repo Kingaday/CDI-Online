@@ -167,56 +167,6 @@ def check_web(host, scheme):
     return 0
 
 
-class ExampleText(HTMLParser):
-    """Small text preview for the example.org comparison page."""
-    def __init__(self):
-        super().__init__()
-        self.skip = set()
-        self.parts = []
-        self.title = []
-
-    def handle_starttag(self, tag, attrs):
-        if tag in ('head', 'style', 'script', 'title', 'template'):
-            self.skip.add(tag)
-        if tag == 'body':
-            self.skip.discard('head')
-
-    def handle_endtag(self, tag):
-        self.skip.discard(tag)
-
-    def handle_data(self, data):
-        if 'title' in self.skip:
-            self.title.append(data)
-        elif not self.skip:
-            self.parts.append(data)
-
-
-def live_example(server):
-    host = 'example.org'
-    kind, body = fetch(host, server.cfg['sites'][host], '/')
-    if kind != 'text/html':
-        raise WebError('Expected HTML from example.org')
-    parser = ExampleText()
-    parser.feed(body.decode('utf-8', 'replace'))
-    parser.close()
-    text = ' '.join(' '.join(parser.parts).split())
-    title = ' '.join(''.join(parser.title).split())
-    if title and not text.startswith(title):
-        text = title + ' - ' + text
-    if not text:
-        raise WebError('No readable text in example.org response')
-    ticket = str(100000 + secrets.randbelow(900000))
-    # Keep only the most recent public example page, so both views use
-    # identical upstream bytes. Never save arbitrary browsing or mail data.
-    server.last_example = (ticket, body)
-    dial.event('Live example', ticket, 'upstream bytes', len(body),
-               'expected title', 'Example Domain' in text)
-    preview = html.escape(text[:600]).encode('ascii', 'replace').decode('ascii')
-    return ('<html><body><h1>Live ' + ticket + '</h1><p>' + preview +
-            '</p><p><a href="http://10.77.0.1/raw' + ticket +
-            '.htm">Original HTML</a></p></body></html>\r\n').encode('ascii')
-
-
 # The player only sees short local links. The Pi retains FrogFind's full
 # result paths in RAM for this call and performs no background crawling.
 FROG_HOME = 'http://10.77.0.1/frog.htm'
@@ -444,21 +394,6 @@ class Web(http.server.BaseHTTPRequestHandler):
                 dial.event('FrogFind failed',reason)
                 self.send_error(502,reason)
                 return
-        elif original in (PI, OLD) and re.fullmatch(r'/live[0-9]{0,6}(?:[.]htm)?', route) and 'example.org' in sites:
-            try:
-                kind, body = 'text/html', live_example(self.server)
-            except WEB_ERRORS as err:
-                reason = web_reason(err)
-                dial.event('Live example failed', reason)
-                self.send_error(502, reason)
-                return
-        elif original in (PI, OLD) and re.fullmatch(r'/raw[0-9]{6}[.]htm', route):
-            ticket, body = getattr(self.server, 'last_example', (None, None))
-            if ticket != route[4:10]:
-                self.send_error(404, 'Open the live test again')
-                return
-            dial.event('Original example', ticket)
-            kind = 'text/html'
         elif original in (PI, OLD):
             dial.event('FrogFind homepage')
             kind, body = 'text/html', FROG_START

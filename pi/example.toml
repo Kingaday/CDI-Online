@@ -27,8 +27,8 @@ smtp_host = ""
 # local_password = "..."
 
 [sites]
-"example.org" = "https"
-"neverssl.com" = "http"
+# Optional direct sites, one per line. FrogFind works with this table empty.
+# "example.org" = "https"
 
 [news]
 host = "news.mixmin.net" # NNTP over TLS on port 563

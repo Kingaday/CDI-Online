@@ -532,7 +532,7 @@ class Web(http.server.BaseHTTPRequestHandler):
         host = next((h for h in sites if self.server.names[h] == original), None)
         route = self.path.partition('?')[0].lower()
         if original in (PI, OLD) and route == '/news.htm':
-            kind, body = 'text/html', news.picker(self.path)
+            kind, body = 'text/html', news.picker(self.path, news.sender(self.server.cfg))
         elif original in (PI, OLD) and route == '/frog.gif':
             try:
                 kind, body = 'image/gif', frog_logo(self.server.frog)

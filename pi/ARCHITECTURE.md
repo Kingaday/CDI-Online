@@ -51,7 +51,7 @@ The `network` script applies destination NAT to packets arriving on `cdi0` from 
 |---|---|---|
 | DNS, UDP 53 | `10.77.0.1:1053` | Local lookup table. Unknown names get a negative answer. |
 | POP3, TCP 110, including `194.130.212.34` | `10.77.0.1:8110` | Empty mailbox by default. If configured, the Pi connects to the provider on TCP 995 with TLS. |
-| NNTP, TCP 119 | `10.77.0.1:8119` | Read-only Mixmin session over TLS on port 563. |
+| NNTP, TCP 119 | `10.77.0.1:8119` | Mixmin over TLS on port 563. Optional POST uses a fresh connection after buffering the article. |
 | HTTP, TCP 80 | `10.77.0.1:8080` | Local HTML, a FrogFind request, or a request to a configured origin. |
 | ICMP echo to `194.130.212.34` | Linux at `10.77.0.1` | Local reply if permitted by the kernel and firewall. |
 | Other traffic | Blocked by the gateway rules | No general forwarding to the LAN or Internet. |
@@ -152,4 +152,4 @@ sudo systemctl restart cdi.service
 
 The Version 2 hardware logs confirm modem carrier, local login, SLIP, a TCP connection to the POP3 handler, DNS requests and HTTP requests. The player displayed the simplified live example page and FrogFind homepage with the logo. The full search and reader path was tested from the Mac. A completed search on the player, the most recent credits layout, automatic homepage refresh, real provider mail and PPP still need hardware confirmation. The Version 1 footage does not establish a successful IP session. The former 502 cause remains unresolved.
 
-The gateway does not send SMTP mail, post to Usenet or implement unrestricted Internet routing. It uses plaintext protocols on the isolated link. Replace the placeholder password in the installed configuration. Keep it separate from real accounts.
+The gateway does not send SMTP mail or implement unrestricted Internet routing. It uses plaintext protocols on the isolated link. Replace the placeholder password in the installed configuration. Keep it separate from real accounts.

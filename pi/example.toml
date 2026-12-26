@@ -26,3 +26,7 @@ password = ""
 [sites]
 "example.org" = "https"
 "neverssl.com" = "http"
+
+[news]
+# Set a public sender address to enable Usenet posting. Empty keeps reading only.
+post_as = ""

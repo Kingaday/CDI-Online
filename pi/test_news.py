@@ -110,3 +110,75 @@ class ReaderTests(unittest.TestCase):
         result, sent = self.exchange(cmds, replies)
         self.assertEqual(sent, cmds)
         self.assertIn(replies, result)
+
+
+class PostingTests(unittest.TestCase):
+    sender = 'reader@example.invalid'
+    group = b'GROUP misc.test\r\n'
+    headers = (b'From: local@cd-online.co.uk (Private Name)\r\n'
+               b'X-Mailer: <CD-Online CDi 0.9>\r\nMime-Version: 1.0\r\n'
+               b'Content-Type: text/plain; charset="us-ascii"\r\n'
+               b'Newsgroups: misc.test\r\nSubject: Hello\r\n')
+    body = b'\r\nHello CD-i\r\n..leading dot\r\n.\r\n'
+
+    def exchange(self, data, post_reply=b'200 ready\r\n340 send\r\n240 accepted\r\n'):
+        streams = iter([b'200 ready\r\n211 1 1 1 misc.test\r\n', post_reply])
+        sent = []
+
+        def connect():
+            stream = io.BytesIO(next(streams))
+            sent.append(io.BytesIO())
+            stream.write = sent[-1].write
+            return stream
+
+        output = io.BytesIO()
+        news.session(io.BytesIO(self.group + b'POST\r\n' + data + b'QUIT\r\n'),
+                     output.write, connect, self.sender)
+        return output.getvalue(), [s.getvalue() for s in sent]
+
+    def test_post_and_reply(self):
+        for refs in (b'', b'References: <thread@example.invalid>\r\n'):
+            result, sent = self.exchange(self.headers + refs + self.body)
+            self.assertTrue(result.startswith(b'200 '))
+            self.assertIn(b'340 Send article\r\n240 ', result)
+            self.assertEqual(sent[0], self.group)
+            self.assertTrue(sent[1].startswith(b'POST\r\nFrom: reader@example.invalid\r\n'))
+            self.assertTrue(sent[1].endswith(self.body))
+            self.assertIn(refs, sent[1])
+            self.assertNotIn(b'Private Name', sent[1])
+            self.assertNotIn(b'cd-online.co.uk', sent[1])
+
+    def test_reject_unsafe_articles(self):
+        for headers in [self.headers.replace(b'misc.test', target) for target in
+                        (b'other.group', b'misc.test,other.group')] + [
+                self.headers + b'Control: cancel <id>\r\n', self.headers + b'Subject: Again\r\n']:
+            result, sent = self.exchange(headers + self.body)
+            self.assertIn(b'441 ', result)
+            self.assertEqual(sent, [self.group])
+
+    def test_refused_or_unknown(self):
+        for reply in [b'201 reader\r\n', b'200 ready\r\n440 refused\r\n',
+                      b'200 ready\r\n340 send\r\n441 failed\r\n', b'200 ready\r\n340 send\r\n']:
+            result, sent = self.exchange(self.headers + self.body, reply)
+            self.assertIn(b'441 ', result)
+            self.assertNotIn(b'240 ', result)
+            self.assertEqual(len(sent), 2)
+            if b'340' not in reply:
+                self.assertNotIn(b'Subject:', sent[1])
+            if reply.endswith(b'340 send\r\n'):
+                self.assertIn(b'unknown', result)
+
+    def test_post_requires_selection(self):
+        output = io.BytesIO()
+        news.session(io.BytesIO(b'POST\r\n'), output.write, self.fail, self.sender)
+        self.assertIn(b'440 ', output.getvalue())
+
+    def test_opt_in_and_links(self):
+        for value in (None, '', 'not an address', 'me@test.invalid\r\nBcc: other@test.invalid'):
+            self.assertFalse(news.sender({'news': {'post_as': value}}))
+        self.assertNotIn(b'post:', news.picker('/news.htm'))
+        address = news.sender({'news': {'post_as': self.sender}})
+        page = news.picker('/news.htm', address)
+        self.assertIn(b'href="post:misc.test"', page)
+        self.assertNotIn(address.encode(), page)
+        self.assertIn(b'post:comp.sys.cbm', news.picker('/news.htm?group=comp.sys.cbm', address))

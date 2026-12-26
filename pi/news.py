@@ -1,4 +1,4 @@
-"""Read-only Issue 02 NNTP bridge to Mixmin. No credentials or posting."""
+"""Issue 02 NNTP bridge to Mixmin with optional single-group posting."""
 from contextlib import ExitStack, contextmanager
 import re
 import socket
@@ -18,14 +18,21 @@ def valid(name):
     return len(name) <= 100 and GROUP.fullmatch(name) is not None
 
 
-def picker(path):
+def picker(path, post_as=''):
     name = parse_qs(urlsplit(path).query).get('group', [''])[0].strip()
     groups = (name,) if valid(name) else FAVORITES
     page = '<html><title>Usenet</title><body>Mixmin Usenet (read only)<p>'
+    if post_as:
+        page = '<html><title>Usenet</title><body>Mixmin Usenet (public posting)<p>'
+        if not name:
+            groups = ('misc.test',) + FAVORITES
     if name and not valid(name):
         page += 'Invalid group name.<br>'
     for group in groups:
-        page += f'<a href="news:{group}">{group}</a><br>'
+        page += f'<a href="news:{group}">{group}</a>'
+        if post_as:
+            page += f' <a href="post:{group}">Post</a>'
+        page += '<br>'
     page += ('<form method="GET" action="http://10.77.0.1/news.htm">'
              'Other group name:<br><input name="group" type="text" size="24">'
              '<input type="submit" value="Go"></form>'
@@ -104,13 +111,110 @@ class Reader:
                 self.upstream = None
 
 
-def session(client, write, connect=mixmin):
+def sender(cfg):
+    """Only enable public posting with an explicit, single ASCII mailbox."""
+    address = cfg.get('news', {}).get('post_as', '')
+    if (isinstance(address, str) and len(address) <= 254
+            and re.fullmatch(r'[A-Za-z0-9_+%-]+(?:\.[A-Za-z0-9_+%-]+)*@'
+                             r'(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,}', address)):
+        return address
+    return ''
+
+
+def article(data, group, address):
+    # Rebuild the Issue 02 headers. Never relay local identity or control fields.
+    headers, separator, body = data.partition(b'\r\n\r\n')
+    if not separator or not body.strip():
+        raise ValueError('missing body')
+    fields = {}
+    for row in headers.split(b'\r\n'):
+        name, sep, value = row.partition(b':')
+        name = name.lower()
+        if (not sep or name in fields or name not in
+                (b'from', b'x-mailer', b'mime-version', b'content-type',
+                 b'newsgroups', b'subject', b'references')):
+            raise ValueError('unexpected or duplicate header')
+        fields[name] = value.strip()
+    if fields.get(b'newsgroups') != group.encode('ascii'):
+        raise ValueError('target differs from selected group')
+    subject = fields.get(b'subject', b'')
+    if not re.fullmatch(rb'[ -~]{1,989}', subject):
+        raise ValueError('invalid subject')
+    result = [b'From: ' + address.encode('ascii'), b'Newsgroups: ' + fields[b'newsgroups'],
+              b'Subject: ' + subject, b'MIME-Version: 1.0',
+              b'Content-Type: text/plain; charset=us-ascii']
+    refs = fields.get(b'references')
+    if refs:
+        if len(refs) > 986 or not re.fullmatch(rb'<[^<>\s]+>(?:[ \t]+<[^<>\s]+>)*', refs):
+            raise ValueError('invalid references')
+        result.append(b'References: ' + refs)
+    # Body already has NNTP dot stuffing. Preserve it and add one terminator.
+    return b'\r\n'.join(result) + separator + body + b'.\r\n'
+
+
+def post(client, write, reader, address):
+    # Buffer before opening a fresh TLS connection so modem delays cannot
+    # expire the POST transaction. Never replay a possibly accepted article.
+    write(b'340 Send article\r\n')
+    dial.event('NNTP POST 340 awaiting article')
+    data = bytearray()
+    while True:
+        row = line(client, 'CD-i article', 1001)
+        if row == b'.\r\n':
+            break
+        if (len(data) + len(row) > LIMIT or not re.fullmatch(rb'[\t -~]*\r\n', row)
+                or row.startswith(b'.') and not row.startswith(b'..')):
+            dial.event('NNTP POST rejected invalid text or size')
+            write(b'441 Invalid or oversized article\r\n')
+            return False
+        data.extend(row)
+    try:
+        payload = article(bytes(data), reader.group, address)
+    except ValueError as err:
+        dial.event('NNTP POST rejected', str(err))
+        write(b'441 Invalid article\r\n')
+        return True
+    reader.stack.close()
+    reader.upstream = None
+    submitted = False
+    try:
+        with reader.connect() as upstream:
+            banner = status_code(line(upstream, 'posting greeting'))
+            if banner != '200':
+                dial.event('NNTP POST unavailable', banner)
+                write(b'441 Posting unavailable\r\n')
+                return True
+            upstream.write(b'POST\r\n')
+            upstream.flush()
+            ready = status_code(line(upstream, 'POST status'))
+            if ready != '340':
+                dial.event('NNTP POST refused', ready)
+                write(b'441 Posting refused\r\n')
+                return True
+            submitted = True
+            upstream.write(payload)
+            upstream.flush()
+            final = status_code(line(upstream, 'POST result'))
+    except OSError as err:
+        dial.event('NNTP POST', 'outcome unknown' if submitted else 'not submitted',
+                   type(err).__name__)
+        write(b'441 Outcome unknown, check group before retrying\r\n' if submitted
+              else b'441 Posting unavailable\r\n')
+        return False
+    dial.event('NNTP POST result', final)
+    write(b'240 Article received OK\r\n' if final == '240' else b'441 Posting failed\r\n')
+    return True
+
+
+def session(client, write, connect=mixmin, post_as=''):
     with ExitStack() as stack:
-        serve(client, write, Reader(stack, connect))
+        serve(client, write, Reader(stack, connect), post_as)
 
 
-def serve(client, write, reader):
+def serve(client, write, reader, post_as):
     greeting = b'201 CD-i Mixmin reader (no posting)\r\n'
+    if post_as:
+        greeting = b'200 CD-i Mixmin posting enabled\r\n'
     write(greeting)
     dial.event('NNTP local greeting sent')
     empty_range = None
@@ -130,7 +234,11 @@ def serve(client, write, reader):
             write(greeting)
             continue
         if cmd == 'POST':
-            write(b'440 Posting not permitted\r\n')
+            if not post_as or arg or not reader.group:
+                dial.event('NNTP POST blocked', 'disabled' if not post_as else 'select a group')
+                write(b'440 Posting not permitted\r\n')
+            elif not post(client, write, reader, post_as):
+                return
             continue
         if cmd == 'GROUP' and valid(arg):
             expected = b'211'
@@ -197,7 +305,7 @@ class News(socketserver.StreamRequestHandler):
 
     def handle(self):
         try:
-            session(self.rfile, self.wfile.write)
+            session(self.rfile, self.wfile.write, post_as=sender(getattr(self.server, 'cfg', {})))
         except OSError as err:
             dial.event('NNTP connection error', type(err).__name__, str(err))
             try:

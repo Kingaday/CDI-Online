@@ -342,6 +342,26 @@ class MailRenderingTests(unittest.TestCase):
                     b'Content-Transfer-Encoding: quoted-printable']
         self.assertEqual(g.mail_for_player(rows), rows)
 
+    def test_photographed_line_breaks_and_accents(self):
+        rows = [b'This is line number one.=0A=', b'This is line number two.=0A=',
+                b'=0A=', b'Testing accents: caf=E9, Belgi=EB, r=E9sum=E9.=0A=',
+                b'=0A=', b'Greetings!=']
+        expected = [b'This is line number one.', b'This is line number two.', b'',
+                    b'Testing accents: caf\xe9, Belgi\xeb, r\xe9sum\xe9.', b'', b'Greetings!']
+        for cte in (b'8bit', b'quoted-printable', b'base64'):
+            import base64
+            wire = rows
+            if cte == b'base64':
+                wire = [base64.b64encode(b'\r\n'.join(rows) + b'\r\n')]
+            headers = [b'Subject: Test', b'Content-Transfer-Encoding: ' + cte, b'']
+            result = g.mail_for_player(headers + wire)
+            self.assertEqual(result[result.index(b'') + 1:], expected)
+            self.assertEqual(g.mail_for_player(headers + wire, 2)[-2:], expected[:2])
+
+    def test_no_decoding_of_header_or_lone_marker(self):
+        rows = [b'Subject: =0A=', b'', b'Literal =0A=', b'Keep =E9']
+        self.assertEqual(g.mail_for_player(rows), rows)
+
     def test_base64_body(self):
         rows = [b'Content-Transfer-Encoding: base64', b'', b'SGVsbG8K']
         self.assertEqual(g.mail_for_player(rows)[-1], b'Hello')

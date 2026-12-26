@@ -20,6 +20,7 @@ import http.client
 import http.server
 import ipaddress
 import poplib
+import quopri
 import socket
 import socketserver
 import ssl
@@ -105,16 +106,29 @@ def mail_for_player(lines, preview=None):
         msg = BytesParser(policy=policy.default).parsebytes(b'\r\n'.join(lines) + b'\r\n')
         part = msg.get_body(preferencelist=('plain',))
         if part is None:
+            dial.event('POP3 no inline plain text')
             return lines
         encoding = str(part.get('Content-Transfer-Encoding', '')).strip().lower()
-        if part is msg and encoding not in ('quoted-printable', 'base64'):
-            return lines
-        if encoding not in ('', '7bit', '8bit', 'quoted-printable', 'base64'):
-            return lines
         payload = part.get_payload(decode=True)
         if payload is None:
             return lines
-        text = payload.decode(part.get_content_charset() or 'latin-1', errors='replace')
+        # Some messages still contain encoded line breaks after MIME parsing.
+        # Require repeated soft-wrapped newlines so literal "=0A" survives.
+        residual = len(re.findall(rb'(?im)=0A=\r?$', payload)) >= 2
+        if residual:
+            payload = quopri.decodestring(payload)
+        elif part is msg and encoding not in ('quoted-printable', 'base64'):
+            return lines
+        elif encoding not in ('', '7bit', '8bit', 'quoted-printable', 'base64'):
+            return lines
+        if residual:
+            try:
+                text = payload.decode('utf-8')
+            except UnicodeDecodeError:
+                text = payload.decode('latin-1')
+            dial.event('POP3 decoded residual quoted-printable')
+        else:
+            text = payload.decode(part.get_content_charset() or 'latin-1', errors='replace')
     except (ValueError, LookupError, RecursionError, MessageError):
         return lines
 
@@ -134,7 +148,6 @@ def mail_for_player(lines, preview=None):
     chunks = (row[start:start + 998] for row in rows
               for start in range(0, max(1, len(row)), 998))
     result.extend(islice(chunks, preview))
-    dial.event('POP3 decoded plain text', encoding or 'unencoded')
     return result
 
 
@@ -204,7 +217,8 @@ def pop_session(stream, write, cfg):
                 if size > LIMIT:
                     send(b'-ERR message too large')
                     continue
-                dial.event('POP3', cmd.decode('ascii'), size, 'bytes')
+                markers = sum(b'=0A=' in row.upper() for row in lines)
+                dial.event('POP3', cmd.decode('ascii'), size, 'bytes, encoded line markers:', markers)
                 send(b'+OK %d octets' % size)
                 for s in lines:
                     send(b'.'+s if s.startswith(b'.') else s)

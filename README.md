@@ -1,51 +1,52 @@
 # CDI-Online-Pi
 
-A Raspberry Pi dial-up gateway for the Philips CD-i and CD-Online Issue 02. The player runs its original software. The Pi generates the dial tone, answers the modem, completes the player’s login prompts and serves lightweight web pages over SLIP.
+Connect a Philips CD-i running CD-Online Issue 02 to the web, email and Usenet through a Raspberry Pi. The Pi generates the dial tone, answers the modem and carries IP packets over SLIP. The original disc and player software stay unchanged.
 
-**Tested hardware** · Raspberry Pi 3 B+, Dell/Lenovo RD02-D400 USB voice modem, line voltage inducer and original Philips CD-i modem. Use an isolated modem pair. Keep it disconnected from public telephone lines.
+**Tested hardware** · Raspberry Pi 3 B+, Dell/Lenovo RD02-D400 USB voice modem, line voltage inducer and original Philips CD-i modem.
 
-**Already running the gateway?** Follow the [upgrade and configuration cleanup guide](pi/README.md#updating-a-working-slip-installation-with-mail-and-news) to preserve your modem, mail and news settings.
+**Keep the modems on a private, isolated line.** The Pi accepts any dial-in and local POP3 credentials. Anyone with access to that line can use the enabled services, including sending and permanently deleting mail or posting publicly to Usenet. Use dummy values on the player. Keep provider credentials on the Pi.
 
-## Run the gateway
+## Get started
 
-On a fresh Raspberry Pi OS Lite installation with Python 3.11 or newer, run these commands from the repository root as the normal login user.
+- [Fresh installation and CD-i settings](pi/README.md#raspberry-pi-3-b-quick-start)
+- [Upgrade an existing gateway and preserve its configuration](pi/README.md#updating-a-working-slip-installation-with-mail-and-news)
+- [Architecture, network ports and file guide](pi/ARCHITECTURE.md)
+- [Issue 02 reverse engineering and hardware evidence](RESEARCH.md)
+
+For a fresh Raspberry Pi OS Lite installation with Python 3.11 or newer, run the following from the repository root as the normal login user. When the installer opens `/etc/cdi.toml`, check the modem port, leave the mail hosts empty and clear the prefilled Usenet sender with `post_as = ""` under `[news]` for a read-only first call.
 
 ```sh
 cd pi
-sh setup.sh
-sudo systemctl start cdi.service
+sh setup.sh &&
+sudo systemctl start cdi.service &&
 sudo journalctl -fu cdi.service
 ```
 
-Use dummy values on the player with the Aberdeen profile. The Pi accepts any dial-in and POP3 credentials. Anyone who can reach the modem can read, delete or send mail and post to Usenet when those services are configured. For the first test, leave the mailbox empty and clear the prefilled Usenet sender with `post_as = ""` under `[news]`.
+Wait for `Sending dial tone`. On the CD-i choose **Aberdeen 01224418025** with tone dialing and SLIP. The [four configuration sections](pi/README.md#configuration) cover the modem, mail, optional direct sites and Usenet.
 
-- [Hardware, setup and troubleshooting](pi/README.md)
-- [Architecture, network ports and file guide](pi/ARCHITECTURE.md)
-- [Issue 02 reverse engineering and NNTP findings](RESEARCH.md)
+## Browse, read news and check mail
 
-## Browsing from Goto
+| On the CD-i | What happens |
+|---|---|
+| Open the homepage or `http://10.77.0.1/` | Search FrogFind or enter a public HTTP or HTTPS URL in the form. |
+| Enter `http://example.org/` in [Goto](pi/README.md#open-a-url-from-goto) | The Pi uses FrogFind automatically. Select **Continue** if prompted. No site entry is needed. |
+| Use Goto for a [direct site](pi/README.md#web-access) listed in `[sites]` | The Pi fetches the original page directly, without simplifying it. |
+| Open `http://10.77.0.1/news.htm` or use the disc menu | [Read Usenet](pi/README.md#usenet-settings) or [post to a group](pi/README.md#optional-public-posting) when enabled. |
+| Open the mailbox and sync | [Receive and send mail](pi/README.md#receiving-email) through a configured provider. **Bin and sync can permanently delete messages on the server.** |
 
-Enter `http://example.org/` in [Goto](pi/README.md#open-a-url-from-goto) to use FrogFind without adding the site to the configuration. Select **Continue** if prompted. FrogFind receives the full public URL, including its query. Use `[sites]` only for direct access.
+FrogFind receives public searches and reader URLs, including query strings. Keep private links and tokens out of the browser. The Pi retains ordinary website addresses where possible and [shortens links longer than 158 bytes](pi/README.md#which-links-get-shortened). That limit applies to clickable links. The Goto editor accepts 100 single-byte characters.
+
+[FrogFind](https://frogfind.com/about) was built by [Action Retro](https://youtube.com/ActionRetro), with the logo by [Mac84](https://www.youtube.com/mac84) and search powered by DuckDuckGo. Modem handling was informed by [DreamPi](https://github.com/Kazade/dreampi).
 
 ## Hardware results
 
-The Issue 02 setup was tested again after the software upgrade and after removing the old local credentials and sample websites. The [four configuration sections](pi/README.md#configuration) are enough for a working installation.
+Issue 02 hardware tests covered Aberdeen SLIP login, the FrogFind homepage and logo, automatic browsing from Goto, and the hybrid link handling. A 158-character link arrived intact and a 159-character link was truncated. The player also read Mixmin articles, posted to `misc.test`, and received, sent, replied to and deleted eclipso mail.
 
-| Feature | Confirmed on Issue 02 hardware |
-| --- | --- |
-| Dial-up and web | Aberdeen dial-in over SLIP, DNS, HTTP and the FrogFind homepage with its logo |
-| Usenet | Reading from Mixmin and [posting](pi/README.md#optional-public-posting) to `misc.test` |
-| [Email](pi/README.md#4-enable-real-mail-and-web-access) | New mail notification, reading, composing, replying and server-side deletion with eclipso |
-
-**Bin and sync can permanently delete messages from the POP3 server.** [SMTP sending](pi/README.md#sending-email) is enabled by setting `smtp_host` in the existing `[mail]` section.
-
-Issue 02 can still display **letter truncated**, even on short messages. Check webmail for the complete text.
-
-[FrogFind](https://frogfind.com/about) was built by [Action Retro](https://youtube.com/ActionRetro), with the logo by [Mac84](https://www.youtube.com/mac84) and search powered by DuckDuckGo. Modem handling was informed by [DreamPi](https://github.com/Kazade/dreampi). The gateway fetches the logo at runtime.
+The [hardware notes](pi/README.md#hardware-result-for-issue-02) distinguish these checks from offline tests. Issue 02 can still display **letter truncated** on short messages. Check webmail for the complete text.
 
 ## Development
 
-Keep the working baseline on `main`. Start each change from an updated main branch. For example, to start a new feature, run the following.
+Start each change from an updated `main` branch. Run the offline suite from `pi/` before opening a pull request.
 
 ```sh
 git switch main
@@ -54,6 +55,6 @@ git switch -c feature/my-change
 (cd pi && python3 -m unittest -v && sh -n network && sh -n setup.sh)
 ```
 
-After committing your changes, run `git push -u origin HEAD` and open a pull request against `main`. Describe hardware results separately from simulated tests. To package a committed version of the Pi files, run `git archive --format=zip -o cdi-pi.zip HEAD:pi` from the repository root.
+After committing changes, run `git push -u origin HEAD` and open a pull request against `main`. Describe hardware results separately from simulated tests. To package a committed version of the Pi files, run `git archive --format=zip -o cdi-pi.zip HEAD:pi` from the repository root.
 
-The tests run without a disc, modem or network connection. Bring your own Issue 02 image in the repository root for the [research tools](RESEARCH.md#reproduce) in `research/`. Keep disc images, extracted binaries, recordings, packet captures and live credentials out of commits.
+The tests run without a disc, modem or network connection. Bring your own Issue 02 image for the [research tools](RESEARCH.md#reproduce). Keep disc images, extracted binaries, recordings, packet captures and live credentials out of commits.

@@ -1,11 +1,11 @@
 # CD-Online Issue 02 on a Raspberry Pi 3 B+
 
-The Pi acts as the player's private dial-up provider. It answers the call, completes the login prompts, and provides local DNS, mail and web services. The CD-i still runs its own 1996 TCP/IP stack and browser. The Pi makes separate Internet requests when a service needs them. No disc patch or public telephone connection is required.
+The Pi acts as the player's private dial-up provider. It answers the call, completes the login prompts, and provides local DNS, web, mail and Usenet services. The CD-i still runs its own 1996 TCP/IP stack and browser. The Pi makes separate Internet requests when a service needs them. Use a private, isolated modem pair because the gateway accepts any local credentials. No disc patch or public telephone connection is required.
 
 ## End-to-end map
 
 ```text
-Philips CD-i · Issue 02 · browser and mail client
+Philips CD-i · Issue 02 · browser, mail and news clients
 10.77.0.2
     ↕ serial
 Philips CD-i modem
@@ -38,9 +38,9 @@ The Mac is the development and administration machine. It can be turned off whil
 ## Follow one call
 
 1. **Start the service.** Linux's service manager, systemd, reads `cdi.service`. It runs `network up` with root privileges to create the virtual IP interface and install a dedicated nftables table. The `cdi` account owns the interface and has access to the serial port through the `dialout` group.
-2. **Prepare the listeners.** The service runs `/usr/bin/python3 -u /opt/cdi/gateway.py /etc/cdi.toml` as `cdi`. The process starts DNS, POP3, NNTP and HTTP listeners in background threads. It then calls `dial.call()` on the main thread. A nonempty mail.smtp_host also enables SMTP. All services share one process and configuration.
+2. **Prepare the listeners.** The service runs `/usr/bin/python3 -u /opt/cdi/gateway.py /etc/cdi.toml` as `cdi`. The process starts DNS, POP3, NNTP and HTTP listeners in background threads. It then calls `dial.call()` on the main thread. Setting `mail.smtp_host` enables SMTP when the sender address and provider password pass configuration checks. Invalid SMTP settings stop startup. All services share one process and configuration.
 3. **Present a telephone line.** The inducer supplies the private loop. The Pi initializes the modem using AT commands. In voice mode, `tone.listen()` sends a dial tone and waits for the modem to report the first keypad digit. The Pi returns to data mode, waits eight seconds by default to allow dialing to finish, then sends `ATA` to answer. The configured 115200 baud is the USB serial rate. It does not measure the analog connection speed.
-4. **Complete the login prompts.** The Aberdeen entry `01224418025` selects the Pipex profile on the CD-i. The Pi never has to match all those digits. The player formats subscriber ID `12345` as `cdo12345`. After the modem reports `CONNECT`, the Pi prompts for login, password and protocol. It discards the login and password, expects SLIP when the protocol prompt is enabled and sends `10.77.0.2 MTU is 1006`. Use a separate test password because this part of the call is clear text.
+4. **Complete the login prompts.** The Aberdeen entry `01224418025` selects the Pipex profile on the CD-i. The Pi never has to match all those digits. The player formats subscriber ID `12345` as `cdo12345`. After the modem reports `CONNECT`, the Pi prompts for login, password and, by default, protocol. It discards the login and password, expects SLIP when the protocol prompt is enabled and sends `10.77.0.2 MTU is 1006`. Use a separate test password because this part of the call is clear text.
 5. **Exchange packets.** SLIP means Serial Line Internet Protocol. The modem carries a stream of bytes. `dial.packets()` separates the stream into IP packets and removes SLIP escapes. `bridge()` checks the IPv4 source and length, then writes packets to `/dev/net/tun` attached to `cdi0`. Linux handles TCP and UDP. In the reverse direction, `frame()` escapes the reply and adds SLIP boundaries for the CD-i.
 6. **Answer legacy services.** Linux rewrites selected destination addresses and ports before passing requests to local listeners. It reverses the translation for replies. The first IP packet logged on the successful call went to the old mail server. The first web page can then come entirely from the Pi, apart from the logo.
 7. **Hang up and reset.** With carrier monitoring enabled, the bridge exits when the modem drops carrier. The Pi lowers DTR, a modem control signal, and closes the port. Systemd runs `network cleanup` and normally restarts the service after five seconds. An explicit service stop keeps it stopped. The new process starts with empty caches.
@@ -59,26 +59,38 @@ The `network` script applies destination NAT to packets arriving on `cdi0` from 
 | ICMP echo to `194.130.212.34` | Linux at `10.77.0.1` | Local reply if permitted by the kernel and firewall. |
 | Other traffic | Blocked by the gateway rules | No general forwarding to the LAN or Internet. |
 
-A direct request to a configured site works even when HTTP/1.0 omits the Host header. DNS assigns addresses in configuration order, starting at `198.18.1.1`. Linux preserves the original destination through translation. The web handler looks up that address to select the configured origin. These addresses identify sites on the private link only.
+## How Goto finds the right site
 
-For other eligible domain names, DNS assigns a temporary address in `198.19.x.x`. The DNS and HTTP listeners share one table. When a GET arrives, the Pi recovers the hostname from the original destination, combines it with the path and query and sends the URL to FrogFind. This also works when the player omits the Host header. The table holds up to 2,048 reader destinations per call. Existing entries remain usable when the table fills. The next call starts with an empty reader table.
+The Issue 02 HTTP request builder omits the Host header. See the browser disassembly in the repository’s `RESEARCH.md`. A request such as `GET /wiki/CD-i HTTP/1.0` contains the path but no website name. The DNS listener and web handler share a single `Addresses` instance for the call. Linux preserves the original destination through translation. `Web.do_GET` reads it with `SO_ORIGINAL_DST`.
 
-## Ways to load a page
-
-| CD-i action | Pi behavior |
+| Original destination | How the Pi handles the request |
 |---|---|
-| Request the CD-Online homepage or `http://10.77.0.1/` | Return the local `FROG_START` HTML. The separate `/frog.gif` request retrieves the original GIF from FrogFind once per call. |
-| Use the FrogFind form | Send the query or public URL to FrogFind via HTTPS. FrogFind produces results or a reader page. The Pi turns the response into small pages with local links. |
-| Use Goto for a new public hostname | Pass the HTTP URL to the FrogFind reader. Follow Continue if prompted. |
-| Use Goto for a hostname in `[sites]` | Fetch the path directly using the configured upstream scheme. This route does not simplify modern HTML. |
+| `10.77.0.1` or `194.130.212.34` | Handle local routes. Unrecognized paths return the FrogFind homepage. |
+| `198.18.1.1` through `198.18.1.254` | Look up a direct site by its position in `[sites]`. Fetch over the configured HTTP or HTTPS scheme and serve the original content. |
+| Assigned `198.19.x.x` | Recover the hostname, append the path and query, and look up the FrogFind reader target. |
+| Other unmapped destinations | Return HTTP 403. If the socket lookup itself raises an OS error, the handler falls back to the local address. |
 
-**Example search.** When you enter `Philips CD-i` in the search form, the Pi fetches `https://frogfind.com/?q=Philips+CD-i`. The Pi extracts a public destination from each FrogFind reader link and emits an HTTP address that the CD-i can follow. It remembers the original reader target, including HTTPS and confirmation parameters. For an address longer than 158 ASCII bytes it emits a short local address such as `/f1234abcd.htm`. Search paging and confirmation actions retain their query through local routes. The player never needs to negotiate TLS or process long reader URLs.
+Built-in names such as `www.cd-online.co.uk` resolve to the Pi. Other eligible hostnames receive temporary addresses without a public DNS lookup by the CD-i. `reader_hostname` checks name syntax and excludes common local suffixes. A DNS reply does not establish that the site exists. The Pi assigns up to 2,048 reader addresses per call, varies the starting address between calls and never recycles an address within a call. At capacity, existing lookups still work and new names receive a negative response.
 
-FrogFind provides the external search and reading service. The Pi supplies the local interface, additional filtering and pagination. The footer credits Action Retro, Mac84 and DuckDuckGo. Only submit public searches and URLs. The FrogFind service receives them.
+## How the Pi handles links
 
-**Navigation.** The Pi targets roughly 3,000 characters of content per page before navigation. Next within an article can serve a stored page without another Internet request. A results link to a new search page can trigger a new fetch. The process stores up to 2,048 reader mappings, short links and pages in memory. Links expire after eviction or a new call. The browser may retain an older page independently.
+The homepage at `/` or `/frog.htm` contains the FrogFind logo, search form and credits. The Pi fetches and caches a valid `/frog.gif` for the call. The Usenet picker has a separate address, `http://10.77.0.1/news.htm`.
 
-An HTTP 200 log records a successful write by the Pi. The television is the final check for browser compatibility.
+1. **Request a page.** The form accepts a search or public URL. Goto supplies an HTTP address. The Pi sends searches and reader requests to FrogFind over verified HTTPS. FrogFind receives the query or full URL.
+2. **Filter the response.** `FrogPage` keeps text and supported FrogFind search and reader links, with up to 512 distinct links per response. It removes scripts, styles and forms. It targets roughly 3,000 characters of generated content per page before navigation.
+3. **Choose a clickable address.** `reader_url` extracts an ordinary public destination. `FrogStore.href` presents it as HTTP and remembers the exact upstream target, including HTTPS and extra parameters. For example, the player can see `http://example.org/article` while FrogFind reads the HTTPS version.
+4. **Avoid ambiguous destinations.** Search paging, same-address **Continue** actions and links that would collide with local names, direct sites or another stored target can use local `/search?` or `/read?` URLs. This keeps the original query intact.
+5. **Apply the hardware limit.** The complete encoded player address can occupy 158 ASCII bytes. Longer links use a local key such as `/f1234abcd.htm`. **Next** within a split article uses a local key for a stored page, even if the article URL itself is short. Direct-site HTML bypasses this processing.
+
+The per-call `FrogStore` holds up to 2,048 entries shared by ordinary reader mappings, shortened links and generated pages. This cache is separate from the DNS table. Eviction or a new call invalidates stored keys. An ordinary address can still be requested through Goto, but a missing mapping loses its original HTTPS scheme or reader parameters. A cached page on the CD-i may outlive either table.
+
+The [journal guide](README.md#reading-the-web-journal) explains what the gateway logs. `HTTP 200 written` confirms that the Pi wrote a response. Check the TV to confirm that the player rendered it.
+
+## Provider connections
+
+- **Mail.** The Pi consumes the local POP3 USER and PASS exchange, then supplies only the provider credentials to POP3 over TLS. LIST can advertise compact versions of messages that fit below 4,096 bytes. A successful provider QUIT commits deletions. The SMTP listener accepts one recipient and sends as the configured account. There is no outbound queue.
+- **Usenet.** The Pi greets the player locally and opens the upstream reader connection on demand. A lost connection before a status reply can trigger one reconnect and group reselection. For posting, the Pi buffers the article, checks its group and sender settings and opens a separate TLS connection. It never automatically retries submission.
+- **Web.** Direct sites and FrogFind use the same HTTP client. It selects a public, non-multicast IPv4 address, checks TLS certificates for HTTPS and limits the response to 256 KiB both before and after gzip decoding.
 
 ## Source and installed files
 
@@ -89,7 +101,7 @@ The gateway source is under `pi/` in the repository. The ZIP contains the conten
 | `cdi.service` | `/etc/systemd/system/cdi.service` | Active SLIP service, privileges, startup, cleanup and retry. |
 | `network` | `/opt/cdi/network` | Shell script for the virtual interface, addresses, NAT and firewall. Records successful setup in `/run/cdi-gateway.active`. |
 | `mail.py` | `/opt/cdi/mail.py` | POP3 prompts, provider login over TLS, listing, previews, retrieval and MIME conversion. Forwards DELE to the provider, cancels with RSET and commits pending deletions on QUIT. Also handles outbound SMTP, sender replacement and TLS login. |
-| `news.py` | `/opt/cdi/news.py` | Group picker, NNTP bridge and live reader check. |
+| `news.py` | `/opt/cdi/news.py` | Group picker, NNTP reader, optional public posting and read-only upstream check. |
 | `gateway.py` | `/opt/cdi/gateway.py` | Configuration, DNS, listener startup and modem handoff. |
 | `web.py` | `/opt/cdi/web.py` | HTTP, FrogFind, direct sites and upstream checks. |
 | `dial.py` | `/opt/cdi/dial.py` | Serial modem control, login prompts, SLIP framing, TUN exchange and timestamped events. |
@@ -115,10 +127,11 @@ The gateway source is under `pi/` in the repository. The ZIP contains the conten
 
 | Where to look | What to change or inspect |
 |---|---|
-| `Web.do_GET` | Maps an incoming destination and path to the homepage, logo, reader or a configured site. |
+| `Web.do_GET` | Maps an incoming destination and path to the homepage, logo, Usenet picker, reader or a configured site. |
 | `FROG_START`, `frog_logo` | Homepage layout, links, credits and GIF caching. |
 | `frog_query`, `frog_link`, `frog_request`, `frog_page` | Search terms, URLs, accepted result destinations and FrogFind requests. |
-| `FrogPage`, `FrogStore` | HTML filtering, short links and pages kept in memory. |
+| `reader_url`, `HREF_LIMIT`, `FrogStore` | HTTP address selection, the 158-byte boundary and per-call mappings. |
+| `FrogPage` | HTML filtering, link rendering and article pagination. |
 | `fetch`, `web_reason`, `check_web` | Public IPv4 lookup, HTTP or verified HTTPS requests, response limits, redirects and error reporting. |
 
 ### Other files on the Mac
@@ -128,7 +141,8 @@ The gateway source is under `pi/` in the repository. The ZIP contains the conten
 | Issue 02 ISO | Original raw CD-i image used for analysis. The Pi does not mount it. |
 | `research/disc.py` | Reads the Issue 02 root directory and optionally extracts `cdi_app.bin`. |
 | `research/trace.py` | Checks the executable's hash, finds byte patterns and disassembles 68000 code using Capstone. |
-| Top-level `README.md` | Reverse-engineering notes, offsets and protocol evidence. |
+| Top-level `README.md` | Project overview, hardware results and development workflow. |
+| `RESEARCH.md` | Reverse-engineering notes, offsets and protocol evidence. |
 | `IMG_0467.MOV`, `IMG_6556.MOV` | Version 1 dialing footage and the later Version 2 browser test. Both recordings stay outside Git. |
 | `cdi-pi.zip` | Transfer package. No ISO, recordings or live Pi configuration required. |
 
@@ -163,7 +177,7 @@ sudo systemctl restart cdi.service
 
 ## Evidence and limits
 
-The [Issue 02 hardware results](README.md#hardware-result-for-issue-02) cover the Aberdeen SLIP connection, FrogFind homepage and logo, Mixmin reading and posting, and eclipso mail. The gateway also worked after the [configuration cleanup](README.md#configuration). The original server addresses still route to the Pi without changing the disc.
+The [Issue 02 hardware results](README.md#hardware-result-for-issue-02) cover the Aberdeen SLIP connection, FrogFind homepage, Goto and hybrid link handling, Mixmin reading and posting, and eclipso mail. The gateway also worked after the [configuration cleanup](README.md#configuration). The original server addresses still route to the Pi without changing the disc.
 
 Offline tests cover the prompt sequence, POP3 credential handling, web routing, mail and news sessions. They use simulated upstream services. Issue 02 can still display “letter truncated”. The Version 1 footage does not establish a successful IP session.
 

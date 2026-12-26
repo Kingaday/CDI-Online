@@ -26,3 +26,17 @@ password = ""
 [sites]
 "example.org" = "https"
 "neverssl.com" = "http"
+
+[news]
+host = "news.mixmin.net" # NNTP over TLS on port 563
+group = '[A-Za-z0-9_+-]+(?:[.][A-Za-z0-9_+-]+)*' # Full group name pattern
+favorites = [
+    "rec.games.video.classic",
+    "comp.sys.amiga.misc",
+    "comp.sys.cbm",
+    "sci.astro",
+    "misc.test",
+]
+limit = 131072 # Bytes per response or incoming post (128 KiB)
+# Set a public sender address to enable Usenet posting. Empty keeps reading only.
+post_as = "kingaday@cd-online.co.uk"

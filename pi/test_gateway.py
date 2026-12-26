@@ -193,6 +193,8 @@ class WebFetchTest(unittest.TestCase):
 
 class FrogFindTest(unittest.TestCase):
     def setUp(self):
+        with open('example.toml', 'rb') as src:
+            self.news = g.news.Settings.from_config(tomllib.load(src))
         self.store = g.FrogStore()
 
     def test_form_and_result(self):
@@ -209,7 +211,7 @@ class FrogFindTest(unittest.TestCase):
 
     def test_local_menu(self):
         from types import SimpleNamespace
-        srv = SimpleNamespace(cfg={'sites':{}},names={},frog=self.store)
+        srv = SimpleNamespace(cfg={'sites':{}},names={},news=self.news,frog=self.store)
         client = Mock()
         client.makefile.return_value = io.BytesIO(b'GET /frog.htm HTTP/1.0\r\n\r\n')
         client.getsockopt.return_value = b'\0'*4+socket.inet_aton(g.PI)+b'\0'*8
@@ -219,7 +221,7 @@ class FrogFindTest(unittest.TestCase):
 
     def homepage_request(self, address, path):
         from types import SimpleNamespace
-        srv = SimpleNamespace(cfg={'sites':{}},names={},frog=self.store)
+        srv = SimpleNamespace(cfg={'sites':{}},names={},news=self.news,frog=self.store)
         client = Mock()
         client.makefile.return_value = io.BytesIO(b'GET '+path+b' HTTP/1.0\r\n\r\n')
         client.getsockopt.return_value = b'\0'*4+socket.inet_aton(address)+b'\0'*8
@@ -235,6 +237,13 @@ class FrogFindTest(unittest.TestCase):
                 self.assertNotIn(b'example.org',reply)
                 self.assertIn(b'http://10.77.0.1/frog.gif',reply)
                 self.assertIn(b'name="q"',reply)
+
+    def test_news_picker(self):
+        self.assertIn(b'http://10.77.0.1/news.htm', g.FROG_START)
+        for addr in [g.PI, g.OLD]:
+            self.assertIn(b'news:rec.games.video.classic', self.homepage_request(addr, b'/news.htm'))
+            self.assertIn(b'href="news:comp.lang.python"',
+                          self.homepage_request(addr, b'/news.htm?group=comp.lang.python'))
 
     def test_homepage_credits(self):
         self.assertIn(b'Powered by DuckDuckGo | v2.0', g.FROG_START)

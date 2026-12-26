@@ -55,7 +55,7 @@ Use a dedicated Pi with no conflicting 10.77.0.1 or 10.77.0.2 address, cdi0 inte
 sudo adduser --system --group --no-create-home cdi
 sudo adduser cdi dialout
 sudo install -d -m 755 /opt/cdi
-sudo install -m 644 gateway.py dial.py tone.py ppp_call.py preflight.py /opt/cdi/
+sudo install -m 644 gateway.py news.py dial.py tone.py ppp_call.py preflight.py /opt/cdi/
 sudo install -m 755 network /opt/cdi/
 sudo install -m 644 cdi.service cdi-ppp.service /etc/systemd/system/
 sudo test -e /etc/cdi.toml || sudo install -o root -g cdi -m 640 example.toml /etc/cdi.toml
@@ -79,13 +79,53 @@ Wait for “Sending dial tone” before dialing. The gateway expects login, pass
 
 Read the journal from the top. Timestamps are seconds from process startup. CONNECT confirms carrier only. An unanswered prompt points to the login exchange. “Local login accepted” means the Pi sent the SLIP banner. “First inbound SLIP IPv4 packet” confirms the player sent IP data, and a DNS, HTTP or POP3 event confirms the request reached a local handler. DCD low means the modem reported loss of carrier. “Pi dropping DTR” is local cleanup, including after a timeout. The gateway omits login values and packet contents. Share just the timestamped events if troubleshooting.
 
-Use 10.77.0.2 for the player, 10.77.0.1 for DNS and mail where editable. The Pi intercepts the link's UDP 53 and TCP 110 even with fixed provider addresses. It locally answers the old ping to 194.130.212.34 through Linux ICMP. Check that your firewall permits this traffic. The news name resolves locally for setup but there is no news server.
+Use 10.77.0.2 for the player, 10.77.0.1 for DNS and mail where editable. The Pi intercepts the link's UDP 53 and TCP 110 even with fixed provider addresses. It locally answers the old ping to 194.130.212.34 through Linux ICMP. Check that your firewall permits this traffic. The news name resolves locally and the Pi intercepts TCP 119.
 
 Open http://10.77.0.1/ or http://www.cd-online.co.uk/ on the player. Both open the FrogFind homepage. Try the Philips CD-i search link. On failure compare packet summaries to logs. No packets after login suggests a serial prompt, address, carrier or framing issue. Do not share raw captures or mail contents.
 
-## FrogFind search and reader
+## Usenet settings
 
-For an existing Aberdeen installation only gateway.py changes. Copy it to the Pi home directory, install with `sudo install -m 644 ~/gateway.py /opt/cdi/gateway.py`, and restart `sudo systemctl restart cdi.service` between calls. No configuration edits required.
+For an existing Aberdeen installation, copy gateway.py, news.py and network from this directory into the Pi login home directory. Before restarting, use `sudoedit /etc/cdi.toml` to copy the complete [news section from example.toml](example.toml) into your installed configuration. Replace only the news section if it already exists. Keep your modem, login and mail settings. Between calls, run the following on the Pi.
+
+```sh
+cd ~
+sudo install -m 644 news.py gateway.py /opt/cdi/ &&
+sudo install -m 755 network /opt/cdi/ &&
+sudo systemctl restart cdi.service
+sudo journalctl -fu cdi.service
+```
+
+The standalone check uses the first favorite (normally rec.games.video.classic) and never posts. Pass the TOML file explicitly, for example `python3 news.py example.toml` from the package directory. To test the installed configuration, run `sudo -u cdi python3 /opt/cdi/news.py /etc/cdi.toml`.
+
+Use the [news section in example.toml](example.toml) to configure the service. All five settings are required. The gateway reports missing keys before opening the modem. Restart the service between calls after editing `/etc/cdi.toml`.
+
+| Setting | Meaning |
+| --- | --- |
+| `host` | Hostname for anonymous reading and posting with verified TLS on port 563. |
+| `group` | Python regular expression matched against the entire group name. Names are limited to 100 ASCII letters, digits, dots, underscores, plus signs and hyphens. |
+| `favorites` | Ordered group names for the picker. Each must match the pattern. An empty array allows manual entry only, apart from the optional test group. |
+| `limit` | Maximum incoming post or reader response size in bytes. Use `131072` for 128 KiB. |
+| `post_as` | Public sender address. Empty keeps reading only. The picker lists only the configured favorites, including misc.test in the example. |
+
+By default, the Pi connects anonymously to news.mixmin.net over verified TLS on port 563. Leave the Aberdeen news settings unchanged. The local reader allows GROUP, XOVER (up to 200 numbers) and ARTICLE. It defaults to a response limit of 128 KiB and status lines to 8192 bytes. It blocks credentials. Posting is disabled by default. Mixmin sees group and article requests. Articles retain their original encoding.
+
+Choose **Usenet newsgroups** on the homepage or open http://10.77.0.1/news.htm. Select a favorite or enter a group name, press Go and follow the generated link. The original disc menu also works as a source of links. Try rec.games.video.classic first. Look for NNTP GROUP 211, XOVER 224 and ARTICLE 220 in the journal. A 411 means the server lacks that group. If web links do nothing, try the same group from the disc's rec menu.
+
+### Optional public posting
+
+Update both `news.py` and `gateway.py` together. In `sudoedit /etc/cdi.toml`, edit only the post_as line in the existing [news] section. Use an address you are willing to publish. Set `post_as = ""` for read-only access.
+
+```toml
+post_as = "reader@example.invalid"
+```
+
+Restart `cdi.service` between calls. Open **Usenet newsgroups** and choose **Post** beside **misc.test** for a public test. The disc also has its own post and reply controls. The local form links use the disc's `post:` scheme. The player must select the group via NNTP GROUP before POST. Hardware testing of the compose and reply screens is pending.
+
+Sending makes the subject, message and configured address public. Mixmin may add identifying headers. The gateway replaces the CD-i From field, preserves reply References and accepts one selected group per message. Use plain ASCII text. The default maximum incoming article size is 128 KiB with lines up to 998 characters before dot stuffing. Omit lines containing only a period if the player does not escape them.
+
+The Pi collects the message locally, then opens a new verified TLS connection. `NNTP POST 340 awaiting article` means the gateway is ready for the CD-i. `NNTP POST result 240` means Mixmin accepted the article. Propagation and moderation can delay visibility. If the journal reports an unknown outcome, check the group before sending again. The gateway never automatically resubmits an article. The standalone `python3 news.py example.toml` check remains read-only.
+
+## FrogFind search and reader
 
 The gateway serves FrogFind by default for the CD-Online login homepage and the Pi root. The CD-i requests the original 174 by 80 GIF from the Pi, which retrieves it from FrogFind once per call. Enable Images on the player to see it. If needed, use Goto and enter `http://10.77.0.1/frog.htm`. Try **Philips CD-i search** or type a search in the form. To read a public page, enter its complete http:// or https:// address in that form. Follow **Continue** when FrogFind asks. Directly visiting `http://10.77.0.1/philips.htm` starts the sample search without a form. Each results page and article has short links. Next advances through the local text, while Next Page in the search results queries FrogFind for more matches. Use Back for the previous page. If a link expires after reconnecting, search again.
 

@@ -80,6 +80,10 @@ The dial lookup at 0x12128 compares number suffixes using pointers five bytes be
 
 At 0x94A2 and 0x94B6, the PPP receiver dispatches IPCP (0x8021) and LCP (0xC021). The IPCP handler at 0x929E checks both status words before calling 0x120DE through A6+0x7032. This is a useful progress breakpoint. The serial prompt parser includes “Start PPP” and a separate binary marker 7F FF 03. The precise preamble required on hardware is unverified. See pi/README.md for the Aberdeen test.
 
-## Newsgroups (research only)
+## Newsgroups on Issue 02
 
-The Issue 02 NEWS/CDO.HTM file lists cdo.cdi, cdo.games, cdo.general and cdo.help. The executable contains GROUP at 0x11B34, POST at 0x11B60, ARTICLE at 0x11C9D and XOVER at 0x11D26. A future local NNTP service could use these as its first compatibility tests. There is no port 119 handler in the baseline.
+The built-in menu starts at NEWS/NEWSLIST.HTM. Recursively scanning the HTML files under NEWS finds 4,970 distinct news: targets. The top-level categories are alt, cdo, eunet, misc, rec, sci and uk. NEWS/CDO.HTM lists cdo.cdi, cdo.games, cdo.general and cdo.help. A link on the disc does not establish current server availability.
+
+The executable contains GROUP at 0x11B34, POST at 0x11B60, ARTICLE at 0x11C9D and XOVER at 0x11D26. It constructs news: links for article selection and paging. The Pi generates the same group link syntax on /news.htm. Test rec.games.video.classic from both menus, then comp.sys.amiga.misc from the Pi menu to check a group outside the disc index. Handling of web-supplied news: links remains unverified on hardware.
+
+Issue 02 builds links with `post:%s` for composition and a longer form for replies. The posting path includes GROUP, POST, From, X-Mailer, MIME-Version, Content-Type, Newsgroups, optional References, Subject, a dot terminator and a check for a 24x response. An anonymous TLS probe of Mixmin advertised POST and returned 340 in misc.test. The probe disconnected before sending an article.

@@ -35,6 +35,7 @@ favorites = [
     "comp.sys.amiga.misc",
     "comp.sys.cbm",
     "sci.astro",
+    "misc.test",
 ]
 limit = 131072 # Bytes per response or incoming post (128 KiB)
 # Set a public sender address to enable Usenet posting. Empty keeps reading only.

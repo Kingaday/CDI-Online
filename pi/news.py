@@ -13,12 +13,11 @@ import dial
 
 @dataclass(frozen=True)
 class Settings:
-    # Fallbacks for installations predating the [news] section.
-    host: str = 'news.mixmin.net'
-    group: re.Pattern = re.compile(r'[A-Za-z0-9_+-]+(?:[.][A-Za-z0-9_+-]+)*')
-    favorites: tuple = ('rec.games.video.classic', 'comp.sys.amiga.misc', 'comp.sys.cbm', 'sci.astro')
-    limit: int = 128 * 1024
-    post_as: str = ''
+    host: str
+    group: re.Pattern
+    favorites: tuple
+    limit: int
+    post_as: str
 
     def valid(self, name):
         # Even a permissive configured expression must not allow HTML or NNTP injection.
@@ -28,39 +27,42 @@ class Settings:
 
     @classmethod
     def from_config(cls, cfg):
-        options = cfg.get('news', {})
+        options = cfg.get('news')
         if not isinstance(options, dict):
-            raise ValueError('[news] must be a table')
-        host = options.get('host', cls.host)
+            raise ValueError('Add the [news] section from example.toml')
+        missing = [key for key in cls.__annotations__ if key not in options]
+        if missing:
+            raise ValueError('Missing [news] settings: ' + ', '.join(missing))
+        host = options['host']
         if (not isinstance(host, str) or len(host) > 253 or
                 not all(re.fullmatch(r'[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?', label)
                         for label in host.split('.'))):
             raise ValueError('news.host must be a hostname without a scheme or port')
-        pattern = options.get('group', cls.group.pattern)
+        pattern = options['group']
         if not isinstance(pattern, str):
             raise ValueError('news.group must be a regex string')
         try:
             group = re.compile(pattern)
         except re.error as err:
             raise ValueError(f'Invalid news.group regex: {err}') from err
-        limit = options.get('limit', cls.limit)
+        limit = options['limit']
         if type(limit) is not int or not 0 < limit < sys.maxsize:
             raise ValueError('news.limit must be a positive byte count')
-        favorites = options.get('favorites', cls.favorites)
+        favorites = options['favorites']
         if not isinstance(favorites, (list, tuple)):
             raise ValueError('news.favorites must be an array')
-        settings = cls(host, group, tuple(favorites), limit, sender(cfg))
+        address = options['post_as']
+        if address != '' and not valid_sender(address):
+            raise ValueError('news.post_as must be empty or a single email address')
+        settings = cls(host, group, tuple(favorites), limit, address)
         if not all(settings.valid(name) for name in favorites):
             raise ValueError('Each news.favorites entry must be a valid group matching news.group')
         return settings
 
 
-def picker(path, settings=Settings()):
+def picker(path, settings):
     name = parse_qs(urlsplit(path).query).get('group', [''])[0].strip()
     groups = (name,) if settings.valid(name) else settings.favorites
-    if (settings.post_as and not name and settings.valid('misc.test')
-            and 'misc.test' not in groups):
-        groups = ('misc.test',) + groups
     mode = 'public posting' if settings.post_as else 'read only'
     page = f'<html><title>Usenet</title><body>Usenet ({mode})<p>'
     if name and not settings.valid(name):
@@ -149,14 +151,10 @@ class Reader:
                 self.upstream = None
 
 
-def sender(cfg):
-    """Only enable public posting with an explicit, single ASCII mailbox."""
-    address = cfg.get('news', {}).get('post_as', '')
-    if (isinstance(address, str) and len(address) <= 254
+def valid_sender(address):
+    return (isinstance(address, str) and len(address) <= 254
             and re.fullmatch(r'[A-Za-z0-9_+%-]+(?:\.[A-Za-z0-9_+%-]+)*@'
-                             r'(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,}', address)):
-        return address
-    return ''
+                             r'(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,}', address))
 
 
 def article(data, group, address):
@@ -244,7 +242,7 @@ def post(client, write, reader, address):
     return True
 
 
-def session(client, write, connect=None, settings=Settings()):
+def session(client, write, settings, connect=None):
     if connect is None:
         connect = partial(connect_news, settings.host)
     with ExitStack() as stack:
@@ -398,10 +396,11 @@ if __name__ == '__main__':
     import argparse
     import tomllib
     parser = argparse.ArgumentParser(description='Read-only Usenet check')
-    parser.add_argument('config', nargs='?', help='TOML file (otherwise use built-in defaults)')
+    parser.add_argument('config', help='Path to the gateway TOML file')
     args = parser.parse_args()
-    cfg = {}
-    if args.config:
+    try:
         with open(args.config, 'rb') as src:
-            cfg = tomllib.load(src)
-    check(Settings.from_config(cfg))
+            settings = Settings.from_config(tomllib.load(src))
+    except (OSError, ValueError) as err:
+        parser.error(str(err))
+    check(settings)

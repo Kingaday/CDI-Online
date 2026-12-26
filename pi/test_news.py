@@ -1,8 +1,16 @@
 from contextlib import nullcontext
+import tomllib
 import io
 import unittest
 
 import news
+
+
+def settings(**overrides):
+    with open('example.toml', 'rb') as src:
+        cfg = tomllib.load(src)
+    cfg['news'].update(overrides)
+    return news.Settings.from_config(cfg)
 
 
 class ReaderTests(unittest.TestCase):
@@ -15,7 +23,7 @@ class ReaderTests(unittest.TestCase):
             server.write = sent.write
             return server
 
-        news.session(io.BytesIO(request), output.write, connect)
+        news.session(io.BytesIO(request), output.write, settings(), connect)
         return output.getvalue(), sent.getvalue()
 
     def test_disc_sequence(self):
@@ -49,7 +57,7 @@ class ReaderTests(unittest.TestCase):
         self.assertNotIn(b'220 ', result)
 
     def test_invalid_picker(self):
-        self.assertNotIn(b'<script>', news.picker('/news.htm?group=%3Cscript%3E'))
+        self.assertNotIn(b'<script>', news.picker('/news.htm?group=%3Cscript%3E', settings()))
 
     def test_long_article_line(self):
         article = b'220 3 <id>\r\n\r\n' + b'x' * 9000 + b'\r\n.\r\n'
@@ -60,7 +68,7 @@ class ReaderTests(unittest.TestCase):
         for banner, reason in [(b'', 'peer closed'), (b'400 private detail\r\n', 'status 400'),
                                (b'bad\n', 'missing CRLF'), (b'x' * 8193, 'exceeds')]:
             with self.assertRaisesRegex(OSError, 'upstream greeting.*' + reason) as caught:
-                news.session(io.BytesIO(b'GROUP sci.astro\r\n'), io.BytesIO().write,
+                news.session(io.BytesIO(b'GROUP sci.astro\r\n'), io.BytesIO().write, settings(),
                              lambda: nullcontext(io.BytesIO(banner)))
             self.assertNotIn('private detail', str(caught.exception))
 
@@ -72,7 +80,7 @@ class ReaderTests(unittest.TestCase):
 
     def test_local_greeting_without_upstream(self):
         output = io.BytesIO()
-        news.session(io.BytesIO(b'MODE READER\r\nQUIT\r\n'), output.write, self.fail)
+        news.session(io.BytesIO(b'MODE READER\r\nQUIT\r\n'), output.write, settings(), self.fail)
         self.assertTrue(output.getvalue().startswith(b'201 '))
         self.assertIn(b'205 ', output.getvalue())
 
@@ -85,7 +93,7 @@ class ReaderTests(unittest.TestCase):
         servers = iter([first, second])
         commands = b'GROUP sci.astro\r\nXOVER 1-1\r\n'
         output = io.BytesIO()
-        news.session(io.BytesIO(commands), output.write, lambda: nullcontext(next(servers)))
+        news.session(io.BytesIO(commands), output.write, settings(), lambda: nullcontext(next(servers)))
         self.assertEqual(sent.getvalue(), commands)
         self.assertEqual(output.getvalue().count(b'211 '), 1)
         self.assertIn(b'224 OK', output.getvalue())
@@ -133,7 +141,7 @@ class PostingTests(unittest.TestCase):
 
         output = io.BytesIO()
         news.session(io.BytesIO(self.group + b'POST\r\n' + data + b'QUIT\r\n'),
-                     output.write, connect, news.Settings(post_as=self.sender))
+                     output.write, settings(post_as=self.sender), connect)
         return output.getvalue(), [s.getvalue() for s in sent]
 
     def test_post_and_reply(self):
@@ -170,27 +178,39 @@ class PostingTests(unittest.TestCase):
 
     def test_post_requires_selection(self):
         output = io.BytesIO()
-        news.session(io.BytesIO(b'POST\r\n'), output.write, self.fail, news.Settings(post_as=self.sender))
+        news.session(io.BytesIO(b'POST\r\n'), output.write, settings(post_as=self.sender), self.fail)
         self.assertIn(b'440 ', output.getvalue())
 
     def test_opt_in_and_links(self):
         for value in (None, '', 'not an address', 'me@test.invalid\r\nBcc: other@test.invalid'):
-            self.assertFalse(news.sender({'news': {'post_as': value}}))
-        self.assertNotIn(b'post:', news.picker('/news.htm'))
-        address = news.sender({'news': {'post_as': self.sender}})
-        page = news.picker('/news.htm', news.Settings(post_as=address))
+            if value == '':
+                self.assertFalse(settings(post_as=value).post_as)
+            else:
+                with self.assertRaisesRegex(ValueError, 'post_as'):
+                    settings(post_as=value)
+        self.assertNotIn(b'post:', news.picker('/news.htm', settings()))
+        address = self.sender
+        page = news.picker('/news.htm', settings(post_as=address))
         self.assertIn(b'href="post:misc.test"', page)
         self.assertNotIn(address.encode(), page)
-        self.assertIn(b'post:comp.sys.cbm', news.picker('/news.htm?group=comp.sys.cbm', news.Settings(post_as=address)))
+        self.assertIn(b'post:comp.sys.cbm', news.picker('/news.htm?group=comp.sys.cbm', settings(post_as=address)))
 
 
 class NewsSettingsTests(unittest.TestCase):
-    def test_example_matches_legacy_defaults(self):
-        import tomllib
+    def test_required_settings(self):
+        with self.assertRaisesRegex(ValueError, 'news'):
+            news.Settings.from_config({})
         with open('example.toml', 'rb') as src:
-            cfg = tomllib.load(src)
-        self.assertEqual(news.Settings.from_config(cfg), news.Settings.from_config({}))
-        self.assertEqual(news.Settings.from_config({'news': {'post_as': ''}}), news.Settings())
+            options = tomllib.load(src)['news']
+        for field in ('host', 'group', 'favorites', 'limit', 'post_as'):
+            incomplete = options.copy()
+            del incomplete[field]
+            with self.assertRaisesRegex(ValueError, field):
+                news.Settings.from_config({'news': incomplete})
+
+    def test_no_extra_favorites(self):
+        page = news.picker('/news.htm', settings(favorites=[], post_as='reader@example.invalid'))
+        self.assertNotIn(b'post:', page)
 
     def test_custom_settings(self):
         from unittest.mock import patch
@@ -213,7 +233,7 @@ class NewsSettingsTests(unittest.TestCase):
         self.assertIn(b'240 ', output.getvalue())
 
     def test_limit_applies_to_read_and_post(self):
-        settings = news.Settings.from_config({'news': {'limit': 48, 'post_as': 'a@test.invalid'}})
+        small = settings(limit=48, post_as='a@test.invalid')
         for command, reply, status in [(b'ARTICLE 1', b'220 OK\r\n', b'400 '),
                                        (b'POST', b'', b'441 ')]:
             data = (b'x' * 25 + b'\r\n') * 2 + b'.\r\n'
@@ -221,7 +241,7 @@ class NewsSettingsTests(unittest.TestCase):
             stream.write = io.BytesIO().write
             output = io.BytesIO()
             news.session(io.BytesIO(b'GROUP test\r\n' + command + b'\r\n' + data),
-                         output.write, lambda: stream, settings)
+                         output.write, small, lambda: stream)
             self.assertIn(status, output.getvalue())
 
     def test_invalid_config(self):
@@ -229,6 +249,6 @@ class NewsSettingsTests(unittest.TestCase):
                            ('favorites', ['bad name']), ('group', '['), ('limit', -1),
                            ('limit', True), ('limit', '128 * 1024')]:
             with self.assertRaisesRegex(ValueError, 'news.' + key):
-                news.Settings.from_config({'news': {key: value}})
-        settings = news.Settings.from_config({'news': {'group': '.*'}})
-        self.assertFalse(settings.valid('bad"><script>'))
+                settings(**{key: value})
+        permissive = settings(group='.*')
+        self.assertFalse(permissive.valid('bad"><script>'))

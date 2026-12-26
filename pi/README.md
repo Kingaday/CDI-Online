@@ -85,20 +85,19 @@ Open http://10.77.0.1/ or http://www.cd-online.co.uk/ on the player. Both open t
 
 ## Usenet settings
 
-For an existing Aberdeen installation, copy gateway.py, news.py and network from this directory into the Pi login home directory. Between calls, run the following on the Pi. This preserves /etc/cdi.toml.
+For an existing Aberdeen installation, copy gateway.py, news.py and network from this directory into the Pi login home directory. Before restarting, use `sudoedit /etc/cdi.toml` to copy the complete [news section from example.toml](example.toml) into your installed configuration. Replace only the news section if it already exists. Keep your modem, login and mail settings. Between calls, run the following on the Pi.
 
 ```sh
 cd ~
-python3 news.py &&
 sudo install -m 644 news.py gateway.py /opt/cdi/ &&
 sudo install -m 755 network /opt/cdi/ &&
 sudo systemctl restart cdi.service
 sudo journalctl -fu cdi.service
 ```
 
-The standalone check uses the first favorite (normally rec.games.video.classic) and never posts. Without a file argument it uses the built-in defaults. To test the installed configuration, run `sudo -u cdi python3 /opt/cdi/news.py /etc/cdi.toml`.
+The standalone check uses the first favorite (normally rec.games.video.classic) and never posts. Pass the TOML file explicitly, for example `python3 news.py example.toml` from the package directory. To test the installed configuration, run `sudo -u cdi python3 /opt/cdi/news.py /etc/cdi.toml`.
 
-Use the [news section in example.toml](example.toml) to configure the service. Missing settings keep their previous defaults. Restart the service between calls after editing `/etc/cdi.toml`.
+Use the [news section in example.toml](example.toml) to configure the service. All five settings are required. The gateway reports missing keys before opening the modem. Restart the service between calls after editing `/etc/cdi.toml`.
 
 | Setting | Meaning |
 | --- | --- |
@@ -106,7 +105,7 @@ Use the [news section in example.toml](example.toml) to configure the service. M
 | `group` | Python regular expression matched against the entire group name. Names are limited to 100 ASCII letters, digits, dots, underscores, plus signs and hyphens. |
 | `favorites` | Ordered group names for the picker. Each must match the pattern. An empty array allows manual entry only, apart from the optional test group. |
 | `limit` | Maximum incoming post or reader response size in bytes. Use `131072` for 128 KiB. |
-| `post_as` | Public sender address. Empty keeps reading only. When enabled the picker includes misc.test if the pattern permits it. |
+| `post_as` | Public sender address. Empty keeps reading only. The picker lists only the configured favorites, including misc.test in the example. |
 
 By default, the Pi connects anonymously to news.mixmin.net over verified TLS on port 563. Leave the Aberdeen news settings unchanged. The local reader allows GROUP, XOVER (up to 200 numbers) and ARTICLE. It defaults to a response limit of 128 KiB and status lines to 8192 bytes. It blocks credentials. Posting is disabled by default. Mixmin sees group and article requests. Articles retain their original encoding.
 
@@ -114,10 +113,9 @@ Choose **Usenet newsgroups** on the homepage or open http://10.77.0.1/news.htm. 
 
 ### Optional public posting
 
-Update both `news.py` and `gateway.py` together. In `sudoedit /etc/cdi.toml`, add this section once or edit the existing one. Replace the example with an address you are willing to publish. A blank or invalid address keeps the gateway read-only.
+Update both `news.py` and `gateway.py` together. In `sudoedit /etc/cdi.toml`, edit only the post_as line in the existing [news] section. Use an address you are willing to publish. Set `post_as = ""` for read-only access.
 
 ```toml
-[news]
 post_as = "reader@example.invalid"
 ```
 
@@ -125,7 +123,7 @@ Restart `cdi.service` between calls. Open **Usenet newsgroups** and choose **Pos
 
 Sending makes the subject, message and configured address public. Mixmin may add identifying headers. The gateway replaces the CD-i From field, preserves reply References and accepts one selected group per message. Use plain ASCII text. The default maximum incoming article size is 128 KiB with lines up to 998 characters before dot stuffing. Omit lines containing only a period if the player does not escape them.
 
-The Pi collects the message locally, then opens a new verified TLS connection. `NNTP POST 340 awaiting article` means the gateway is ready for the CD-i. `NNTP POST result 240` means Mixmin accepted the article. Propagation and moderation can delay visibility. If the journal reports an unknown outcome, check the group before sending again. The gateway never automatically resubmits an article. The standalone `python3 news.py` check remains read-only.
+The Pi collects the message locally, then opens a new verified TLS connection. `NNTP POST 340 awaiting article` means the gateway is ready for the CD-i. `NNTP POST result 240` means Mixmin accepted the article. Propagation and moderation can delay visibility. If the journal reports an unknown outcome, check the group before sending again. The gateway never automatically resubmits an article. The standalone `python3 news.py example.toml` check remains read-only.
 
 ## FrogFind search and reader
 

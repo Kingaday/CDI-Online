@@ -193,6 +193,8 @@ class WebFetchTest(unittest.TestCase):
 
 class FrogFindTest(unittest.TestCase):
     def setUp(self):
+        with open('example.toml', 'rb') as src:
+            self.news = g.news.Settings.from_config(tomllib.load(src))
         self.store = g.FrogStore()
 
     def test_form_and_result(self):
@@ -209,7 +211,7 @@ class FrogFindTest(unittest.TestCase):
 
     def test_local_menu(self):
         from types import SimpleNamespace
-        srv = SimpleNamespace(cfg={'sites':{}},names={},news=g.news.Settings(),frog=self.store)
+        srv = SimpleNamespace(cfg={'sites':{}},names={},news=self.news,frog=self.store)
         client = Mock()
         client.makefile.return_value = io.BytesIO(b'GET /frog.htm HTTP/1.0\r\n\r\n')
         client.getsockopt.return_value = b'\0'*4+socket.inet_aton(g.PI)+b'\0'*8
@@ -219,7 +221,7 @@ class FrogFindTest(unittest.TestCase):
 
     def homepage_request(self, address, path):
         from types import SimpleNamespace
-        srv = SimpleNamespace(cfg={'sites':{}},names={},news=g.news.Settings(),frog=self.store)
+        srv = SimpleNamespace(cfg={'sites':{}},names={},news=self.news,frog=self.store)
         client = Mock()
         client.makefile.return_value = io.BytesIO(b'GET '+path+b' HTTP/1.0\r\n\r\n')
         client.getsockopt.return_value = b'\0'*4+socket.inet_aton(address)+b'\0'*8

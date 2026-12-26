@@ -1,4 +1,4 @@
-"""POP3 sessions and CD-i message rendering, using simulated mailboxes."""
+"""SMTP and POP3 sessions and CD-i message rendering, using simulated mailboxes."""
 import io
 import unittest
 from unittest.mock import Mock, patch
@@ -117,6 +117,79 @@ class MailRenderingTests(unittest.TestCase):
     def test_base64_body(self):
         rows = [b'Content-Transfer-Encoding: base64', b'', b'SGVsbG8K']
         self.assertEqual(mail.mail_for_player(rows)[-1], b'Hello')
+
+
+class SendingTests(unittest.TestCase):
+    cfg = {'smtp_host': 'smtp.example.org', 'user': 'real@example.org', 'password': 'secret'}
+    envelope = (b'HELO old.host\r\nRSET\r\nMAIL FROM:<cdo12345@cd-online.co.uk>\r\n'
+                b'RCPT TO:<test+tag@example.net>\r\n')
+    data = (b'DATA\r\nX-Sender: cdo12345@cd-online.co.uk (CD-i)\r\n'
+            b'Mime-Version: 1.0\r\nContent-Type: text/plain; charset="us-ascii"\r\n'
+            b'To: ignored@example.net\r\nFrom: old@example.net\r\nSubject: Caf\xe9\r\n'
+            b'X-Mailer: <CD-Online CDi 0.9>\r\n\r\nHello\r\n..dot\r\n.\r\n')
+
+    def setUp(self):
+        patcher = patch('mail.smtplib.SMTP_SSL')
+        self.tls = patcher.start()
+        self.addCleanup(patcher.stop)
+        self.server = self.tls.return_value
+
+    def exchange(self, request, cfg=None):
+        output = io.BytesIO()
+        with patch('sys.stdout', new_callable=io.StringIO) as log:
+            mail.smtp_session(io.BytesIO(request), output.write, self.cfg if cfg is None else cfg)
+        for private in ('secret', 'test+tag', 'real@example', 'Hello', 'old.host'):
+            self.assertNotIn(private, log.getvalue())
+        return output.getvalue()
+
+    def test_issue02(self):
+        result = self.exchange(self.envelope + self.data + b'QUIT\r\n')
+        self.assertEqual([x[:4] for x in result.splitlines()],
+                         [b'220 ', b'250 ', b'250 ', b'250 ', b'250 ', b'354 ', b'250 ', b'221 '])
+        self.assertEqual(self.tls.call_args.args, ('smtp.example.org', 465))
+        self.assertTrue(self.tls.call_args.kwargs['context'].check_hostname)
+        self.server.login.assert_called_once_with('real@example.org', 'secret')
+        self.server.send_message.assert_called_once()
+        args, kwargs = self.server.send_message.call_args
+        self.assertEqual(kwargs, {'from_addr': 'real@example.org', 'to_addrs': ['test+tag@example.net']})
+        msg = args[0]
+        self.assertEqual(str(msg['Subject']), 'Café')
+        self.assertEqual(str(msg['From']), 'real@example.org')
+        self.assertEqual(str(msg['To']), 'test+tag@example.net')
+        self.assertEqual(msg.get_content().splitlines(), ['Hello', '.dot'])
+        self.assertNotIn(b'cd-online.co.uk', msg.as_bytes())
+        self.server.close.assert_called_once()
+
+    def test_check_only(self):
+        self.assertEqual(mail.check_smtp(self.cfg), 0)
+        self.server.send_message.assert_not_called()
+        self.server.close.assert_called_once()
+
+    def test_no_submission(self):
+        self.assertIn(b'421 ', self.exchange(self.envelope, {}))
+        self.assertIn(b'503 ', self.exchange(self.envelope + b'RSET\r\nDATA\r\n'))
+        self.assertIn(b'501 ', self.exchange(self.envelope.replace(b'test+tag@', b'x,y@')))
+        self.assertIn(b'552 ', self.exchange(self.envelope + b'RCPT TO:<b@example.net>\r\n'))
+        self.assertIn(b'552 ', self.exchange(self.envelope + b'DATA\r\n' + b'x'*1002))
+        self.assertIn(b'554 ', self.exchange(self.envelope + b'DATA\r\ninvalid\r\n.\r\n'))
+        self.exchange(self.envelope + self.data[:-3])
+        self.tls.assert_not_called()
+
+    def test_login_refused(self):
+        self.server.login.side_effect = mail.smtplib.SMTPAuthenticationError(535, b'secret')
+        self.assertIn(b'451 ', self.exchange(self.envelope + self.data))
+        self.server.send_message.assert_not_called()
+        self.server.close.assert_called_once()
+
+    def test_delivery_refused(self):
+        self.server.send_message.side_effect = mail.smtplib.SMTPRecipientsRefused(
+            {'test+tag@example.net': (550, b'unknown')})
+        self.assertIn(b'550 ', self.exchange(self.envelope + self.data))
+
+    def test_disconnect_no_replay(self):
+        self.server.send_message.side_effect = mail.smtplib.SMTPServerDisconnected('lost')
+        self.assertIn(b'451 Outcome unknown', self.exchange(self.envelope + self.data))
+        self.server.send_message.assert_called_once()
 
 
 if __name__ == '__main__':

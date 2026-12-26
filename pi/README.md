@@ -79,7 +79,7 @@ Wait for “Sending dial tone” before dialing. The gateway expects login, pass
 
 Read the journal from the top. Timestamps are seconds from process startup. CONNECT confirms carrier only. An unanswered prompt points to the login exchange. “Local login accepted” means the Pi sent the SLIP banner. “First inbound SLIP IPv4 packet” confirms the player sent IP data, and a DNS, HTTP or POP3 event confirms the request reached a local handler. DCD low means the modem reported loss of carrier. “Pi dropping DTR” is local cleanup, including after a timeout. The gateway omits login values and packet contents. Share just the timestamped events if troubleshooting.
 
-Use 10.77.0.2 for the player, 10.77.0.1 for DNS and mail where editable. The Pi intercepts the link's UDP 53 and TCP 110 even with fixed provider addresses. It locally answers the old ping to 194.130.212.34 through Linux ICMP. Check that your firewall permits this traffic. The news name resolves locally and the Pi intercepts TCP 119.
+Use 10.77.0.2 for the player, 10.77.0.1 for DNS and mail where editable. The Pi intercepts the link's UDP 53 and TCP ports 25 and 110 even with fixed provider addresses. It locally answers the old ping to 194.130.212.34 through Linux ICMP. Check that your firewall permits this traffic. The news name resolves locally and the Pi intercepts TCP 119.
 
 Open http://10.77.0.1/ or http://www.cd-online.co.uk/ on the player. Both open the FrogFind homepage. Try the Philips CD-i search link. On failure compare packet summaries to logs. No packets after login suggests a serial prompt, address, carrier or framing issue. Do not share raw captures or mail contents.
 
@@ -141,7 +141,37 @@ From the installed folder run `sudo -u cdi python3 /opt/cdi/gateway.py /etc/cdi.
 
 ## 4. Enable real mail and web access
 
-For POP3 use a dedicated small mailbox with POP enabled. First check whether the provider removes or archives retrieved messages automatically. Edit /etc/cdi.toml on the Pi. Under [mail] set host to the provider's DNS name, user to its account name and password to a provider-approved app password. Keep those credentials off the CD-i. The Pi uses verified implicit TLS on 995 with USER/PASS. OAuth-only accounts require an additional adapter. If the player's local mail username differs, set local_user and local_password to the CD-i values. DELE is blocked. There is no SMTP sending. The proxy decodes quoted-printable and base64 plain text for TOP and RETR. It prefers the inline plain-text part of multipart mail. HTML-only mail passes through unchanged. Characters outside Latin-1 become question marks in converted messages. It caps full-message retrieval at 256 KiB and TOP at 100 lines. A large mailbox or complex MIME can exceed the player's capabilities. On LIST, the Pi can request TOP previews for up to eight messages over 4096 bytes and within the retrieval limit. It keeps compact plain-text copies in memory for that POP3 session only. Longer or incomplete messages retain their original listing size. STAT reports the provider total.
+For POP3 use a dedicated small mailbox with POP enabled. First check whether the provider removes or archives retrieved messages automatically. Edit /etc/cdi.toml on the Pi. Under [mail] set host to the provider's DNS name, user to its account name and password to a provider-approved app password. Keep those credentials off the CD-i. The Pi uses verified implicit TLS on 995 with USER/PASS. OAuth-only accounts require an additional adapter. If the player's local mail username differs, set local_user and local_password to the CD-i values. DELE is blocked. The proxy decodes quoted-printable and base64 plain text for TOP and RETR. It prefers the inline plain-text part of multipart mail. HTML-only mail passes through unchanged. Characters outside Latin-1 become question marks in converted messages. It caps full-message retrieval at 256 KiB and TOP at 100 lines. A large mailbox or complex MIME can exceed the player's capabilities. On LIST, the Pi can request TOP previews for up to eight messages over 4096 bytes and within the retrieval limit. It keeps compact plain-text copies in memory for that POP3 session only. Longer or incomplete messages retain their original listing size. STAT reports the provider total.
+
+### Sending email
+
+For an existing installation with working POP3 and Usenet, copy `mail.py`, `gateway.py` and `network` from the same revision to the Pi login directory. Between calls, run these commands on the Pi.
+
+```sh
+sudo install -m 644 ~/mail.py ~/gateway.py /opt/cdi/
+sudo install -m 755 ~/network /opt/cdi/
+sudoedit /etc/cdi.toml
+```
+
+Add the following line inside the existing `[mail]` section for [eclipso](https://www.eclipso.eu/pop3-imap-smtp-settings/). Keep the existing POP3 settings. Other providers need authenticated implicit TLS on port 465 with the same login for both services. The username must be the full sender address. Leave smtp_host empty or omit it to disable sending.
+
+```toml
+smtp_host = "mail.eclipso.de"
+```
+
+Test the provider login without submitting mail. After a successful check, restart the service so the new network rules take effect.
+
+```sh
+sudo -u cdi python3 /opt/cdi/gateway.py /etc/cdi.toml --check-smtp &&
+sudo systemctl restart cdi.service
+sudo journalctl -fu cdi.service
+```
+
+Keep the original CD-i server and local credentials. Only the authenticated private modem link should have access. On that link the player submits plain text without separate SMTP authentication. Anyone with dial-in access can send as the configured account. The Pi rebuilds the message with your actual email address as From and sends to one ASCII recipient. It treats the CD-i subject and body as Latin-1, converts to UTF-8 and limits incoming message data to 256 KiB. No attachments or additional recipients are supported.
+
+For a first test, compose a short plain-text message addressed to yourself. Look for `SMTP provider accepted message` and check webmail for delivery. If the journal reports an unknown outcome, check delivery before retrying. The Pi has no outbound queue and never retries automatically. Provider acceptance does not guarantee delivery.
+
+### Web access
 
 Add trusted hostnames to [sites] using the example format. Always type http:// on the CD-i. The Pi uses the configured upstream scheme per host, validates HTTPS certificates, and serves the result to the player over the private cleartext link. The local DNS server gives each configured origin a distinct 198.18.1.x address. Linux SO_ORIGINAL_DST recovers this address after translation, even for HTTP/1.0 requests without Host. Unknown DNS names fail locally. Only GET is supported. Small direct HTML, plain text, JPEG and GIF responses up to 256 KiB work best. Same-host redirects and gzip responses are supported. Cross-host redirects, JS rendering, HTTPS links on the player, forms, cookies, headers for authentication and modern page conversion are outside this prototype. Avoid entering sensitive information or visiting untrusted sites on this legacy browser.
 

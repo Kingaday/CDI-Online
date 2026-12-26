@@ -91,3 +91,7 @@ Issue 02 builds links with `post:%s` for composition and a longer form for repli
 ## Issue 02 mail previews
 
 The 68000 comparisons at 0x10C84, 0x10D78 and 0x10E42 test the message size against 0x1000. The greater-than path selects TOP %d 60 and the other path selects RETR %d. The player contains the text “letter truncated” at 0x3329E. A long header block or an HTML alternative can put short letters over this threshold before the Pi converts them.
+
+## Issue 02 SMTP
+
+The command templates between 0x11D58 and 0x11F3F include HELO, RSET, MAIL FROM, RCPT TO, DATA and QUIT. The player checks for 220, 250, 354 and 221 responses. It emits X-Sender, MIME-Version, Content-Type, To, From, Subject and X-Mailer headers. The gateway replaces the legacy identity, uses the single envelope recipient and sends plain text. This exchange has been simulated locally and still needs hardware confirmation.

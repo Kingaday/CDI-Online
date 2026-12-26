@@ -1,12 +1,15 @@
-"""POP3 bridge for CD-Online. The gateway supplies the installed configuration."""
+"""POP3 and SMTP bridge for CD-Online. The gateway supplies the installed configuration."""
 from email import policy
 from email.errors import MessageError
+from email.message import EmailMessage
 from email.parser import BytesParser
+from email.utils import formatdate, make_msgid
 import hmac
 from itertools import islice
 import poplib
 import quopri
 import re
+import smtplib
 import socketserver
 import ssl
 
@@ -248,3 +251,191 @@ class Mail(socketserver.StreamRequestHandler):
     def handle(self):
         dial.event('POP3 connection')
         pop_session(self.rfile, self.wfile.write, self.server.cfg)
+
+
+def mailbox_address(value):
+    """One ASCII mailbox, without display names, routing or SMTP options."""
+    if not isinstance(value, str) or not value.isascii() or len(value) > 254:
+        return False
+    local, _, domain = value.partition('@')
+    return (len(local) <= 64 and '.' in domain
+            and re.fullmatch(r"[a-zA-Z0-9_+%'=-]+(?:[.][a-zA-Z0-9_+%'=-]+)*", local)
+            and all(re.fullmatch(r'[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?', label)
+                    for label in domain.split('.')))
+
+
+def smtp_configured(cfg):
+    host = cfg.get('smtp_host')
+    return bool(isinstance(host, str) and re.fullmatch(r'[A-Za-z0-9.-]+', host)
+                and mailbox_address(cfg.get('user')) and cfg.get('password'))
+
+
+def smtp_login(cfg):
+    server = smtplib.SMTP_SSL(cfg['smtp_host'], 465, timeout=15,
+                              context=ssl.create_default_context())
+    try:
+        server.login(cfg['user'], cfg['password'])
+    except Exception:
+        server.close()
+        raise
+    return server
+
+
+def smtp_error(stage, err):
+    # Provider error text can contain mailbox addresses. Log only the code.
+    code = getattr(err, 'smtp_code', None)
+    if isinstance(err, smtplib.SMTPRecipientsRefused):
+        code = next(iter(err.recipients.values()))[0]
+    dial.event('SMTP', stage, type(err).__name__, code or 'no status')
+    return code
+
+
+def check_smtp(cfg):
+    if not smtp_configured(cfg):
+        print('Set smtp_host, user (full email address) and password under [mail]')
+        return 1
+    try:
+        server = smtp_login(cfg)
+    except (OSError, ValueError) as err:
+        smtp_error('login failed', err)
+        return 1
+    server.close()
+    print('SMTP TLS login OK. No message sent.')
+    return 0
+
+
+def outgoing_message(data, sender, recipient):
+    # Issue 02 emits X-Sender, To and From using its obsolete account.
+    # Construct fresh headers and take the sole target from the envelope.
+    headers, sep, body = data.partition(b'\r\n\r\n')
+    if not sep or b'\x00' in data:
+        raise ValueError('Malformed message')
+    subject = None
+    for row in headers.split(b'\r\n'):
+        key, colon, value = row.partition(b':')
+        if not colon:
+            raise ValueError('Malformed header')
+        if key.lower() == b'subject':
+            if subject is not None:
+                raise ValueError('Duplicate subject')
+            subject = value.strip().decode('latin-1')
+        if key.lower() == b'content-type' and value.split(b';')[0].strip().lower() != b'text/plain':
+            raise ValueError('Only plain text supported')
+    msg = EmailMessage(policy=policy.SMTP)
+    msg['From'] = sender
+    msg['To'] = recipient
+    msg['Subject'] = subject or ''
+    msg['Date'] = formatdate(usegmt=True)
+    msg['Message-ID'] = make_msgid(domain=sender.split('@')[1])
+    msg.set_content(body.decode('latin-1'), charset='utf-8', cte='quoted-printable')
+    return msg
+
+
+def submit(cfg, recipient, data):
+    try:
+        msg = outgoing_message(data, cfg['user'], recipient)
+    except (ValueError, MessageError):
+        return b'554 Invalid plain text message'
+    try:
+        server = smtp_login(cfg)
+    except (OSError, ValueError) as err:
+        smtp_error('login failed', err)
+        return b'451 Provider login unavailable'
+    try:
+        # Never retry automatically. A lost final reply can mean acceptance.
+        server.send_message(msg, from_addr=cfg['user'], to_addrs=[recipient])
+    except (smtplib.SMTPResponseException, smtplib.SMTPRecipientsRefused) as err:
+        code = smtp_error('submission refused', err)
+        if code and 500 <= code < 600:
+            return b'550 Provider rejected message'
+        return b'451 Provider temporarily unavailable'
+    except (OSError, ValueError) as err:
+        smtp_error('outcome unknown', err)
+        return b'451 Outcome unknown, check before retrying'
+    finally:
+        server.close()
+    dial.event('SMTP provider accepted message')
+    return b'250 Message accepted'
+
+
+def smtp_session(stream, write, cfg):
+    def reply(status):
+        write(status + b'\r\n')
+
+    if not smtp_configured(cfg):
+        reply(b'421 Sending disabled')
+        return
+    reply(b'220 CD-i mail ready')
+    greeted = started = False
+    recipient = None
+    while True:
+        raw = stream.readline(513)
+        if not raw:
+            return
+        if len(raw) > 512 or not raw.endswith(b'\n'):
+            reply(b'500 Invalid command')
+            return
+        command, _, arg = raw.rstrip(b'\r\n').partition(b' ')
+        command = command.upper()
+        if command == b'QUIT':
+            reply(b'221 Bye')
+            return
+        if command in (b'HELO', b'EHLO', b'RSET'):
+            greeted = greeted or command != b'RSET'
+            started = False
+            recipient = None
+            reply(b'250 OK')
+        elif command == b'NOOP':
+            reply(b'250 OK')
+        elif command == b'MAIL':
+            if not greeted or started:
+                reply(b'503 Bad command sequence')
+            elif not re.fullmatch(rb'FROM:\s*<[^<>\r\n]*>', arg, re.I):
+                reply(b'501 Invalid sender')
+            else:
+                started = True
+                reply(b'250 Sender OK')
+        elif command == b'RCPT' and started:
+            match = re.fullmatch(rb'TO:\s*<([^<>]+)>', arg, re.I)
+            address = match[1].decode('ascii', 'replace') if match else ''
+            if recipient:
+                reply(b'552 Only one recipient supported')
+            elif not mailbox_address(address):
+                reply(b'501 Invalid recipient')
+            else:
+                recipient = address
+                reply(b'250 Recipient OK')
+        elif command == b'DATA' and recipient and not arg:
+            dial.event('SMTP receiving message')
+            reply(b'354 End with a single dot')
+            data = bytearray()
+            while True:
+                row = stream.readline(1002)
+                if not row:
+                    return
+                if row == b'.\r\n':
+                    break
+                if (len(row) > 1001 or len(data) + len(row) > LIMIT
+                        or not row.endswith(b'\r\n')):
+                    reply(b'552 Invalid or oversized message')
+                    return
+                data.extend(row[1:] if row.startswith(b'..') else row)
+            result = submit(cfg, recipient, bytes(data))
+            started = False
+            recipient = None
+            reply(result)
+        elif command in (b'RCPT', b'DATA'):
+            reply(b'503 Bad command sequence')
+        else:
+            reply(b'502 Unsupported command')
+
+
+class SMTP(socketserver.StreamRequestHandler):
+    timeout = 120
+
+    def handle(self):
+        dial.event('SMTP connection')
+        try:
+            smtp_session(self.rfile, self.wfile.write, self.server.cfg['mail'])
+        except OSError as err:
+            dial.event('SMTP player disconnected', type(err).__name__)

@@ -23,7 +23,7 @@ Set a dedicated local password when the installer opens /etc/cdi.toml. Use the s
 
 ## Current baseline
 
-Hardware tests confirmed SLIP login, POP3 connection interception, DNS, HTTP, the simplified example page and the FrogFind homepage with its logo. The gateway supports FrogFind search and reading, plus direct access to selected sites. The CD-i retrieved real eclipso mail. The alternative PPP service still needs hardware verification. Mixmin reading works on CD-i hardware. [Optional public Usenet posting](pi/README.md#optional-public-posting) was verified on hardware with a post to misc.test. SMTP is not implemented.
+Hardware tests confirmed SLIP login, POP3 connection interception, DNS, HTTP, the simplified example page and the FrogFind homepage with its logo. The gateway supports FrogFind search and reading, plus direct access to selected sites. The CD-i retrieved real eclipso mail. The alternative PPP service still needs hardware verification. Mixmin reading works on CD-i hardware. [Optional public Usenet posting](pi/README.md#optional-public-posting) was verified on hardware with a post to misc.test. [SMTP submission](pi/README.md#sending-email) passed local tests and awaits verification on the Pi and CD-i.
 
 [FrogFind](https://frogfind.com/about) was built by [Action Retro](https://youtube.com/ActionRetro), with the logo by [Mac84](https://www.youtube.com/mac84) and search powered by DuckDuckGo. Modem handling was informed by [DreamPi](https://github.com/Kazade/dreampi). The gateway fetches the logo at runtime.
 

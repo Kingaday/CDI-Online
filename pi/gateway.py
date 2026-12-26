@@ -510,10 +510,13 @@ def main():
     parser.add_argument('config')
     parser.add_argument('--probe', action='store_true')
     parser.add_argument('--serve', action='store_true')
+    parser.add_argument('--check-smtp', action='store_true', help='Test SMTP login without sending mail')
     parser.add_argument('--check-web', metavar='SITE', help='Fetch a configured site without opening the modem')
     args = parser.parse_args()
     with open(args.config,'rb') as f:
         cfg = tomllib.load(f)
+    if args.check_smtp:
+        raise SystemExit(mail.check_smtp(cfg['mail']))
     try:
         news_settings = news.Settings.from_config(cfg)
     except ValueError as err:
@@ -527,7 +530,13 @@ def main():
     if cfg['local']['password'] in ('','CHANGE_ME') or not cfg['local']['user']:
         parser.error('Set local user and password')
     with contextlib.ExitStack() as stack:
-        for cls, port, handler in [(UDP,1053,DNS),(TCP,8110,mail.Mail),(TCP,8119,news.News),(TCP,8080,Web)]:
+        listeners = [(UDP, 1053, DNS), (TCP, 8110, mail.Mail),
+                     (TCP, 8119, news.News), (TCP, 8080, Web)]
+        if cfg['mail'].get('smtp_host'):
+            if not mail.smtp_configured(cfg['mail']):
+                parser.error('Check mail.smtp_host, mail.user (full email address) and mail.password')
+            listeners.append((TCP, 8025, mail.SMTP))
+        for cls, port, handler in listeners:
             srv = stack.enter_context(cls((PI,port),handler,bind_and_activate=False))
             srv.news = news_settings
             srv.freebind = args.serve

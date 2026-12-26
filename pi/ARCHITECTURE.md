@@ -28,7 +28,7 @@ Dell / Lenovo RD02-D400 USB voice modem
 │ web.py       HTTP, FrogFind and direct sites              │
 └──────────────────────────┬─────────────────────────────────┘
                            ↕ Ethernet or Wi-Fi
-         FrogFind · configured websites · optional mailbox
+         FrogFind · direct sites · Usenet · optional mailbox
 
 Mac ── SSH / SCP over the home LAN ──→ Pi at its LAN IP
 ```
@@ -137,6 +137,7 @@ The gateway source is under `pi/` in the repository. The ZIP contains the conten
 | Dial-in ID and dummy password | CD-i settings only |
 | POP3 and optional SMTP provider settings | `[mail]` |
 | Direct hostnames and HTTP or HTTPS choice | `[sites]` |
+| Usenet server, favorites, limits and public sender | `[news]` |
 | Homepage, logo or search web layout | `/opt/cdi/web.py` |
 
 For persistent source changes, edit the Mac source and install the matching copy on the Pi. Restarting ends any active call. Reload systemd with `sudo systemctl daemon-reload` when changing a unit file.
@@ -159,6 +160,8 @@ sudo systemctl restart cdi.service
 
 ## Evidence and limits
 
-The Version 2 hardware logs confirm modem carrier, local login, SLIP, a TCP connection to the POP3 handler, DNS requests and HTTP requests. The player displayed the simplified live example page and FrogFind homepage with the logo. The full search and reader path was tested from the Mac. A completed search on the player, the most recent credits layout, and automatic homepage refresh still need hardware confirmation. The CD-i received, sent, replied to and deleted real eclipso mail. The player still displays “letter truncated” for some messages. The Version 1 footage does not establish a successful IP session. The former 502 cause remains unresolved.
+The [Issue 02 hardware results](README.md#hardware-result-for-issue-02) cover the Aberdeen SLIP connection, FrogFind homepage and logo, Mixmin reading and posting, and eclipso mail. The gateway also worked after the [configuration cleanup](README.md#configuration). The original server addresses still route to the Pi without changing the disc.
+
+Offline tests cover the prompt sequence, POP3 credential handling, web routing, mail and news sessions. They use simulated upstream services. Issue 02 can still display “letter truncated”. The Version 1 footage does not establish a successful IP session.
 
 The gateway does not implement unrestricted Internet routing. The isolated cable controls access. Anyone who can dial in can read, permanently delete or send mail and post news when those features are enabled. Keep provider passwords on the Pi.

@@ -82,7 +82,7 @@ The built-in menu starts at NEWS/NEWSLIST.HTM. Recursively scanning the HTML fil
 
 The executable contains GROUP at 0x11B34, POST at 0x11B60, ARTICLE at 0x11C9D and XOVER at 0x11D26. It constructs news: links for article selection and paging. The Pi generates the same group link syntax on /news.htm. Test rec.games.video.classic from both menus, then comp.sys.amiga.misc from the Pi menu to check a group outside the disc index. Handling of web-supplied news: links remains unverified on hardware.
 
-Issue 02 builds links with `post:%s` for composition and a longer form for replies. The posting path includes GROUP, POST, From, X-Mailer, MIME-Version, Content-Type, Newsgroups, optional References, Subject, a dot terminator and a check for a 24x response. An anonymous TLS probe of Mixmin advertised POST and returned 340 in misc.test. The probe disconnected before sending an article.
+Issue 02 builds links with `post:%s` for composition and a longer form for replies. The posting path includes GROUP, POST, From, X-Mailer, MIME-Version, Content-Type, Newsgroups, optional References, Subject, a dot terminator and a check for a 24x response. An anonymous TLS probe of Mixmin advertised POST and returned 340 in misc.test. The probe disconnected before sending an article. A later hardware session sent an article to `misc.test` from the CD-i. The Pi logged `NNTP POST result 240`, confirming acceptance by Mixmin. This does not establish propagation to other servers.
 
 ## Issue 02 mail previews
 

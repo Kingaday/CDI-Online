@@ -78,15 +78,16 @@ The retired Pi experiment answered the Dutch login with “PPP enabled” becaus
 
 ## Issue 02 browser requests and URL lengths
 
-Static analysis of the hash-checked `cdi_app` gives three separate results. Offsets below are module offsets. These paths have not been boundary-tested on the physical player.
+These offsets are module offsets in the hash-checked `cdi_app`. The clickable link boundary was also tested on the physical player.
 
 | Path | Finding | Evidence |
 |---|---|---|
 | HTTP headers | The ordinary HTTP/1.0 GET sends User-Agent and Accept headers and omits Host. | At `0xF33E–0xF35A`, the builder uses the template at `0x5A52D` with header strings at `0x5A4DC` and `0x5A4F8`. At `0xF592–0xF5AA` the send path takes the length of that same buffer and passes it to the network routine. None of the six GET and POST templates through `0x5A65B` include Host. |
 | Goto text entry | 100 single-byte characters including the scheme, hostname, path and query as typed. | The pointer at `0x5E45A` references “Enter URL” at `0x32D8B`. Both dialogs (`0x3B9C0`, `0x3BB10`) pass 0x64. The editor sets its end limit to start + 100 at `0x33A32–0x33A3C`, skips insertion when the current end reaches that limit at `0x3350A–0x33512`, and writes the NUL after the last character at `0x335AC–0x335B8`. |
 | HTTP request target | The initial target copy retains up to 511 bytes plus a NUL. | At `0xF104–0xF126` the target and hostname are copied separately with size 0x200. The helper at `0x13F86` copies at most size minus one and terminates the result. The callback at `0xF0CA` passes the target to the request builder. See also the separate path and host arguments at `0x43572–0x4357E`. |
+| HTML hyperlink | A quoted `href` holds up to 158 bytes. | The attribute name table at `0x5B5EC` includes the `href` pointer at `0x5B5F4`. The parser clears its counter at `0x187E8`, copies bytes at `0x18868` and loops while the count is below `0x9E` at `0x188BA–0x188C2`. Storage uses 160-byte slots. |
 
-A clicked HTML link can bypass the Goto editor. The target copy alone does not establish a maximum complete href length or guarantee that earlier parsing preserves 511 bytes. Keep the per-host DNS mapping for requests without Host. Short reader links serve a separate purpose, keeping long encoded URLs off the player.
+On Issue 02 hardware the [clickable URL test](pi/README.md#testing-clickable-url-length) passed at 158 characters and truncated at 159. The Pi received 142 path bytes on truncated requests, matching the 158-byte limit after subtracting the 16-character `http://10.77.0.1` prefix. This test used ASCII. The 100-character Goto editor and 511-byte HTTP target copy are separate limits.
 
 ## Newsgroups on Issue 02
 

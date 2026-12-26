@@ -31,9 +31,13 @@ class Addresses:
             ip = f'198.18.1.{n}'
             self.names[host] = ip
             self.hosts[ip] = host
+        self.fixed = frozenset(self.names)
         self.lock = threading.Lock()
         self.start = secrets.randbelow(256 * 254)
         self.count = 0
+
+    def reader_site(self, host):
+        return host not in self.fixed and reader_hostname(host)
 
     def resolve(self, host):
         with self.lock:
@@ -148,7 +152,7 @@ def main():
             srv.news = news_settings
             srv.cfg, srv.names = cfg, names
             if handler is web.Web:
-                srv.frog = web.FrogStore()
+                srv.frog = web.FrogStore(names.reader_site)
             threading.Thread(target=srv.serve_forever,daemon=True).start()
         dial.call(cfg)
 

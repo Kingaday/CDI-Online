@@ -25,7 +25,7 @@ class DirectWebTest(unittest.TestCase):
     def test_goto_from_dns_without_host_header(self):
         cfg = {'sites': {}}
         names = gateway.Addresses(cfg)
-        srv = Mock(server_address=(gateway.PI, 8080), cfg=cfg, names=names, frog=web.FrogStore())
+        srv = Mock(server_address=(gateway.PI, 8080), cfg=cfg, names=names, frog=web.FrogStore(names.reader_site))
         question = bytes.fromhex('123401000001000000000000') + b'\x07Example\x03ORG\x00\x00\x01\x00\x01'
         address = gateway.answer(question, names)[-4:]
         gateway.answer(question.replace(b'ORG', b'NET'), names)
@@ -41,7 +41,8 @@ class DirectWebTest(unittest.TestCase):
         reply = b''.join(call.args[0] for call in client.sendall.call_args_list)
         self.assertIn(b'HTTP/1.0 200', reply)
         self.assertIn(b'Reader text', reply)
-        self.assertRegex(reply, rb'http://10[.]77[.]0[.]1/f[0-9a-f]{8}[.]htm')
+        self.assertIn(b'href="http://example.org/next"', reply)
+        self.assertEqual(srv.frog.reader_target('http://example.org/next'), '/read?a=https://example.org/next')
 
     def test_unknown_destination_does_not_fetch(self):
         cfg = {'sites': {}}
@@ -98,22 +99,90 @@ class FrogFindTest(unittest.TestCase):
     def setUp(self):
         with open('example.toml', 'rb') as src:
             self.news = news.Settings.from_config(tomllib.load(src))
-        self.store = web.FrogStore()
+        self.names = gateway.Addresses({'sites': {'direct.org': 'https'}})
+        self.store = web.FrogStore(self.names.reader_site)
 
     def test_form_and_result(self):
-        page = b'<head><style>css</style></head><body><form>buttons</form><a href="/read?a=foo&amp;k=AbC">Result</a><script>hidden</script></body>'
+        target = '/read?a=https%3A%2F%2Fexample.org%2FArticle%3Fx%3D1%26y%3D2&k=AbC'
+        page = ('<head><style>css</style></head><body><form>buttons</form>'
+                '<a href="' + target.replace('&', '&amp;') + '">Result</a>'
+                '<script>hidden</script></body>').encode()
         with patch('web.fetch',side_effect=[('text/html',page),('text/html',b'<p>Article</p>')]) as fetch:
             data = web.frog_request(self.store,'/frog.htm?q=Philips+CD-i')
             fetch.assert_called_with('frogfind.com','https','/?q=Philips+CD-i')
             for excluded in (b'css',b'hidden',b'buttons',b'AbC'):
                 self.assertNotIn(excluded,data)
-            url = re.search(rb'10[.]77[.]0[.]1(/f[0-9a-f]{8}[.]htm)">Result',data)[1]
-            self.assertIn(b'Article',web.frog_request(self.store,url.decode()))
-            fetch.assert_called_with('frogfind.com','https','/read?a=foo&k=AbC')
+            self.assertIn(b'href="http://example.org/Article?x=1&y=2">Result', data)
+            addr = self.names.resolve('example.org')
+            reply = self.homepage_request(addr, b'/Article?x=1&y=2')
+            self.assertIn(b'Article', reply)
+            fetch.assert_called_with('frogfind.com','https',target)
+
+    def test_hybrid_boundary(self):
+        base = 'http://example.org/'
+        for size in (157, 158, 159, 511):
+            url = base + 'a' * (size - len(base))
+            target = web.frog_query(url)
+            page = web.FrogPage(self.store)
+            page.feed(f'<a href="{target}">Article</a>')
+            href = re.search(rb'href="([^"]+)">Article', page.render())[1].decode()
+            if size <= 158:
+                self.assertEqual(href, url)
+                self.assertEqual(self.store.reader_target(url), target)
+            else:
+                self.assertRegex(href, r'^http://10[.]77[.]0[.]1/f[0-9a-f]{8}[.]htm$')
+                with patch('web.fetch', return_value=('text/html', b'Ok')) as fetch:
+                    web.frog_request(self.store, web.urlsplit(href).path)
+                    fetch.assert_called_once_with('frogfind.com', 'https', target)
+
+    def test_escaped_length_and_https(self):
+        short = 'https://example.org/' + 'a'*133 + '%C3%A9'
+        url = self.store.href(web.frog_query(short), None)
+        self.assertEqual(len(url), 158)
+        self.assertEqual(url, short.replace('https:', 'http:'))
+        self.assertEqual(self.store.reader_target(url), web.frog_query(short))
+        long = 'http://example.org/' + 'a'*134 + 'é'
+        self.assertTrue(self.store.href(web.frog_query(long), None).startswith(web.LOCAL_ORIGIN + '/f'))
+
+    def test_continue_and_search_preserve_query(self):
+        for target in ('/read?a=http%3A%2F%2Fexample.org%2F&k=AbC', '/?q=Test&page=2'):
+            href = self.store.href(target, 'http://example.org/')
+            self.assertTrue(href.startswith(web.LOCAL_ORIGIN + '/'))
+            self.assertNotIn('/f', href)
+            path = href[len(web.LOCAL_ORIGIN):].encode()
+            with patch('web.fetch', return_value=('text/html', b'Article')) as fetch:
+                self.assertIn(b'Article', self.homepage_request(gateway.PI, path))
+                fetch.assert_called_once_with('frogfind.com', 'https', target)
+
+    def test_http_and_https_do_not_overwrite_each_other(self):
+        for schemes in [('http', 'https'), ('https', 'http')]:
+            store = web.FrogStore(self.names.reader_site)
+            first, second = [web.frog_query(s + '://example.org/') for s in schemes]
+            url = store.href(first, None)
+            alternate = store.href(second, None)
+            self.assertEqual(url, 'http://example.org/')
+            self.assertEqual(store.reader_target(url), first)
+            self.assertEqual(alternate, web.LOCAL_ORIGIN + second)
+
+    def test_threshold_applies_to_search_links(self):
+        for n in (158, 159):
+            target = '/?q=' + 'x' * (n - len(web.LOCAL_ORIGIN + '/search?q='))
+            href = self.store.href(target, None)
+            if n == 158:
+                self.assertEqual(len(href), n)
+                self.assertIn('/search?', href)
+            else:
+                self.assertTrue(href.startswith(web.LOCAL_ORIGIN + '/f'))
+
+    def test_reserved_names_stay_in_reader(self):
+        for url in ('http://direct.org/', 'http://10.77.0.1/', 'http://www.cd-online.co.uk/',
+                    'http://printer.local/', 'http://example.org:8080/'):
+            href = self.store.href(web.frog_query(url), None)
+            self.assertTrue(href.startswith(web.LOCAL_ORIGIN + '/read?'))
 
     def test_local_menu_without_original_destination(self):
         from types import SimpleNamespace
-        srv = SimpleNamespace(server_address=(gateway.PI, 8080), cfg={'sites':{}},names={},news=self.news,frog=self.store)
+        srv = SimpleNamespace(server_address=(gateway.PI, 8080), cfg={'sites':{}},names=self.names,news=self.news,frog=self.store)
         client = Mock()
         client.makefile.return_value = io.BytesIO(b'GET /frog.htm HTTP/1.0\r\n\r\n')
         client.getsockopt.side_effect = OSError()
@@ -123,7 +192,7 @@ class FrogFindTest(unittest.TestCase):
 
     def homepage_request(self, address, path):
         from types import SimpleNamespace
-        srv = SimpleNamespace(server_address=(gateway.PI, 8080), cfg={'sites':{}},names={},news=self.news,frog=self.store)
+        srv = SimpleNamespace(server_address=(gateway.PI, 8080), cfg={'sites':{}},names=self.names,news=self.news,frog=self.store)
         client = Mock()
         client.makefile.return_value = io.BytesIO(b'GET '+path+b' HTTP/1.0\r\n\r\n')
         client.getsockopt.return_value = b'\0'*4+socket.inet_aton(address)+b'\0'*8
@@ -222,7 +291,7 @@ class FrogFindTest(unittest.TestCase):
             self.assertIn(b'last',web.frog_request(self.store,url.decode()))
             self.assertEqual(fetch.call_count,1)
         with self.assertRaises(web.WebError):
-            web.frog_request(web.FrogStore(),url.decode())
+            web.frog_request(web.FrogStore(self.names.reader_site),url.decode())
 
 
 if __name__ == '__main__':

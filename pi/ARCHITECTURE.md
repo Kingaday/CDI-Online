@@ -72,11 +72,11 @@ For other eligible domain names, DNS assigns a temporary address in `198.19.x.x`
 | Use Goto for a new public hostname | Pass the HTTP URL to the FrogFind reader. Follow Continue if prompted. |
 | Use Goto for a hostname in `[sites]` | Fetch the path directly using the configured upstream scheme. This route does not simplify modern HTML. |
 
-**Example search.** The Philips CD-i shortcut requests `/philips.htm`. The Pi fetches `https://frogfind.com/?q=Philips+CD-i`. It replaces each long result URL with a short local address such as `/f1234abcd.htm`. Selecting a result uses the stored FrogFind reader link. The player never needs to negotiate TLS or process long reader URLs.
+**Example search.** The Philips CD-i shortcut requests `/philips.htm`. The Pi fetches `https://frogfind.com/?q=Philips+CD-i`. The Pi extracts a public destination from each FrogFind reader link and emits an HTTP address that the CD-i can follow. It remembers the original reader target, including HTTPS and confirmation parameters. For an address longer than 158 ASCII bytes it emits a short local address such as `/f1234abcd.htm`. Search paging and confirmation actions retain their query through local routes. The player never needs to negotiate TLS or process long reader URLs.
 
 FrogFind provides the external search and reading service. The Pi supplies the local interface, additional filtering and pagination. The footer credits Action Retro, Mac84 and DuckDuckGo. Only submit public searches and URLs. The FrogFind service receives them.
 
-**Navigation.** The Pi targets roughly 3,000 characters of content per page before navigation. Next within an article can serve a stored page without another Internet request. A results link to a new search page can trigger a new fetch. The process stores up to 2,048 short links and pages in memory. Links expire after eviction or a new call. The browser may retain an older page independently.
+**Navigation.** The Pi targets roughly 3,000 characters of content per page before navigation. Next within an article can serve a stored page without another Internet request. A results link to a new search page can trigger a new fetch. The process stores up to 2,048 reader mappings, short links and pages in memory. Links expire after eviction or a new call. The browser may retain an older page independently.
 
 An HTTP 200 log records a successful write by the Pi. The television is the final check for browser compatibility.
 

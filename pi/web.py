@@ -122,8 +122,9 @@ def check_web(host, scheme):
     return 0
 
 
-# The player only sees short local links. The Pi retains FrogFind's full
-# result paths in RAM for this call and performs no background crawling.
+# Issue 02 copies at most 158 bytes of a quoted href, including the scheme.
+HREF_LIMIT = 158
+LOCAL_ORIGIN = 'http://10.77.0.1'
 FROG_HOME = 'http://10.77.0.1/frog.htm'
 FROG_NAV = '<a href="' + FROG_HOME + '">FrogFind</a>'
 FROG_START = b"""<html><title>FrogFind</title><body><center>
@@ -151,18 +152,50 @@ def frog_logo(store):
 
 
 class FrogStore:
-    def __init__(self):
+    def __init__(self, reader_site):
+        self.reader_site = reader_site
         self.logo = None
         self.items = OrderedDict()
         self.lock = threading.Lock()
 
+    def _remember(self, key, obj):
+        self.items[key] = obj
+        self.items.move_to_end(key)
+        if len(self.items) > 2048:
+            self.items.popitem(last=False)
+
     def add(self, obj):
         with self.lock:
             key = secrets.token_hex(4)
-            self.items[key] = obj
-            if len(self.items) > 2048:
-                self.items.popitem(last=False)
-        return 'http://10.77.0.1/f' + key + '.htm'
+            self._remember(key, obj)
+        return LOCAL_ORIGIN + '/f' + key + '.htm'
+
+    def reader_target(self, url):
+        # The player speaks HTTP even when FrogFind needs HTTPS or a signed URL.
+        with self.lock:
+            if url in self.items:
+                self.items.move_to_end(url)
+                return self.items[url]
+        return frog_query(url)
+
+    def href(self, target, current):
+        url = reader_url(target, self.reader_site)
+        if url and len(url) > HREF_LIMIT:
+            return self.add(('fetch', target))
+        if url and url != current:
+            with self.lock:
+                # A single HTTP spelling cannot identify two different targets.
+                if self.items.get(url, target) == target:
+                    self._remember(url, target)
+                    return url
+
+        # Keep search paging and same-page Continue actions distinct. Retain
+        # the complete FrogFind query so further parameters survive a click.
+        path = target if target.startswith('/read?') else '/search' + target[1:]
+        action = LOCAL_ORIGIN + path
+        if len(action) <= HREF_LIMIT:
+            return action
+        return self.add(('fetch', target))
 
     def get(self, key):
         with self.lock:
@@ -196,10 +229,32 @@ def frog_link(href):
     return dest.path + '?' + quote(dest.query, safe="=&%+;,:/?-._~")
 
 
+def reader_url(target, reader_site):
+    """Return a player-facing HTTP URL for an ordinary public reader link."""
+    if not target.startswith('/read?'):
+        return None
+    try:
+        values = parse_qs(target[6:], max_num_fields=32, errors='strict').get('a', [])
+        if len(values) != 1 or any(ord(c) < 32 for c in values[0]):
+            return None
+        dest = urlsplit(values[0])
+        host = dest.hostname
+        if (dest.scheme not in ('http', 'https') or not host or dest.netloc.lower() != host
+                or not reader_site(host) or dest.path.startswith('//') or dest.fragment):
+            return None
+    except ValueError:
+        return None
+    # Quote before measuring. Preserve escapes that belong to the destination.
+    path = quote(dest.path or '/', safe="/%:@!$&'()*+,;=-._~")
+    query = '?' + quote(dest.query, safe="/%?:@!$&'()*+,;=-._~") if dest.query else ''
+    return 'http://' + host + path + query
+
+
 class FrogPage(HTMLParser):
     """Render a small text-and-links subset, with bounded local pages."""
-    def __init__(self, store):
+    def __init__(self, store, current=None):
         super().__init__()
+        self.current = current
         self.store = store
         self.hidden = set()
         self.link = None
@@ -236,7 +291,7 @@ class FrogPage(HTMLParser):
             label = ' '.join(self.anchor)[:160]
             if label and not (self.link in self.links and label.startswith(('http://','https://'))):
                 if self.link not in self.links and len(self.links) < 512:
-                    self.links[self.link] = self.store.add(('fetch',self.link))
+                    self.links[self.link] = self.store.href(self.link, self.current)
                 url = self.links.get(self.link)
                 clean = html.escape(label, quote=False)
                 self.add(f'<a href="{url}">{clean}</a> ' if url else clean+' ')
@@ -281,6 +336,10 @@ def frog_request(store, path):
         if not text.strip():
             return FROG_START
         target = frog_query(text)
+    elif route in ('/read', '/search'):
+        target = frog_link(('/read?' if route == '/read' else '/?') + query)
+        if not target:
+            raise WebError('Invalid FrogFind link')
     elif route == '/about.htm':
         target = '/about'
     elif route == '/retro.htm':
@@ -296,35 +355,36 @@ def frog_request(store, path):
     return frog_page(store, target)
 
 
-def frog_page(store, target):
+def frog_page(store, target, current=None):
     mode = {'/read':'reader', '/about':'about', '/':'search'}.get(target.partition('?')[0], 'page')
     dial.event('FrogFind',mode)
     kind, body = fetch('frogfind.com','https',target)
     if kind != 'text/html':
         raise WebError('Expected HTML from FrogFind')
-    page = FrogPage(store)
+    page = FrogPage(store, current)
     page.feed(body.decode('utf-8','replace'))
     page.close()
     result = page.render()
-    dial.event('FrogFind response',len(page.links),'links',len(page.pages),'pages')
+    shortened = sum(url.startswith(LOCAL_ORIGIN + '/f') for url in page.links.values())
+    dial.event('FrogFind response', len(page.links), 'links', shortened, 'shortened',
+               len(page.pages), 'pages')
     return result
 
 
 # Keep the menu and result pages short even if one long href breaks rendering.
-TEST_ORIGIN = 'http://10.77.0.1'
 TEST_LENGTHS = (50, 100, 101, 127, 128, 200, 255, 256, 400, 511, 512, 527, 528)
 
 
 def test_target(size):
     prefix = f'/u/{size:03d}/'
     suffix = 'end.htm'
-    padding = size - len(TEST_ORIGIN + prefix + suffix)
+    padding = size - len(LOCAL_ORIGIN + prefix + suffix)
     return prefix + ('0123456789' * (padding // 10 + 1))[:padding] + suffix
 
 
 def length_page(path):
     def link(size, label):
-        return f'<a href="{TEST_ORIGIN}/url{size}.htm">{label}</a>'
+        return f'<a href="{LOCAL_ORIGIN}/url{size}.htm">{label}</a>'
 
     def page(content):
         return ('<html><title>URL test</title><body>' + content +
@@ -345,7 +405,7 @@ def length_page(path):
     if not TEST_LENGTHS[0] <= size <= TEST_LENGTHS[-1]:
         return None
     target = test_target(size)
-    nav = f'<p><a href="{TEST_ORIGIN}/url.htm">Menu</a>'
+    nav = f'<p><a href="{LOCAL_ORIGIN}/url.htm">Menu</a>'
     if size > TEST_LENGTHS[0]:
         nav += ' | ' + link(size - 1, '-1')
     if size < TEST_LENGTHS[-1]:
@@ -357,7 +417,7 @@ def length_page(path):
     if launch:
         dial.event('URL test ready', size)
         return page(f'<b>{size} characters</b><p>'
-                    f'<a href="{TEST_ORIGIN}{target}">Test {size}</a></p>' + nav)
+                    f'<a href="{LOCAL_ORIGIN}{target}">Test {size}</a></p>' + nav)
 
     # HTTP/1.0 sends only the path. Compare every byte, including the end marker.
     if path == target:
@@ -410,7 +470,8 @@ class Web(http.server.BaseHTTPRequestHandler):
                 dial.event('Logo unavailable', web_reason(err))
                 self.send_error(404)
                 return
-        elif local and re.fullmatch(r'/(frog|philips|about|retro|mac84|f[0-9a-f]{8})[.]htm',route):
+        elif local and (route in ('/read', '/search') or
+                        re.fullmatch(r'/(frog|philips|about|retro|mac84|f[0-9a-f]{8})[.]htm', route)):
             try:
                 kind, body = 'text/html', frog_request(self.server.frog, self.path)
             except WEB_ERRORS as err:
@@ -428,8 +489,9 @@ class Web(http.server.BaseHTTPRequestHandler):
                     kind, body = fetch(host, sites[host], self.path)
                 else:
                     dial.event('Goto via FrogFind')
-                    target = frog_query(f'http://{host}{self.path}')
-                    kind, body = 'text/html', frog_page(self.server.frog, target)
+                    url = f'http://{host}{self.path}'
+                    target = self.server.frog.reader_target(url)
+                    kind, body = 'text/html', frog_page(self.server.frog, target, url)
             except WEB_ERRORS as err:
                 reason = web_reason(err)
                 dial.event('Fetch failed', reason)

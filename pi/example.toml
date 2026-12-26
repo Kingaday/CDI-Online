@@ -19,7 +19,7 @@ smtp_host = ""
 # Bin + sync deletes mail on the POP3 server after a successful QUIT.
 
 [sites]
-# Optional direct sites, one per line. FrogFind works with this table empty.
+# Optional direct sites. Goto uses FrogFind for other public hostnames.
 # "example.org" = "https"
 
 [news]

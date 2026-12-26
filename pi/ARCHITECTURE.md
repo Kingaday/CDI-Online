@@ -51,7 +51,7 @@ The `network` script applies destination NAT to packets arriving on `cdi0` from 
 
 | What the player requests | What answers | Internet activity |
 |---|---|---|
-| DNS, UDP 53 | `10.77.0.1:1053` | Local lookup table. Unknown names get a negative answer. |
+| DNS, UDP 53 | `10.77.0.1:1053` | Per-call lookup table for built-in names, direct sites and FrogFind reader destinations. |
 | SMTP, TCP 25 | `10.77.0.1:8025` | CD-i HELO and DATA on the private link. Pi authenticates to the configured provider using verified TLS on TCP 465. |
 | POP3, TCP 110, including `194.130.212.34` | `10.77.0.1:8110` | Empty mailbox by default. The Pi ignores the values in USER and PASS. If configured, it logs in to the provider on TCP 995 over TLS using only the credentials in `[mail]`. |
 | NNTP, TCP 119 | `10.77.0.1:8119` | Mixmin over TLS on port 563. Optional POST uses a fresh connection after buffering the article. |
@@ -61,12 +61,15 @@ The `network` script applies destination NAT to packets arriving on `cdi0` from 
 
 A direct request to a configured site works even when HTTP/1.0 omits the Host header. DNS assigns addresses in configuration order, starting at `198.18.1.1`. Linux preserves the original destination through translation. The web handler looks up that address to select the configured origin. These addresses identify sites on the private link only.
 
-## Three ways to load a page
+For other eligible domain names, DNS assigns a temporary address in `198.19.x.x`. The DNS and HTTP listeners share one table. When a GET arrives, the Pi recovers the hostname from the original destination, combines it with the path and query and sends the URL to FrogFind. This also works when the player omits the Host header. The table holds up to 2,048 reader destinations per call. Existing entries remain usable when the table fills. The next call starts with an empty reader table.
+
+## Ways to load a page
 
 | CD-i action | Pi behavior |
 |---|---|
 | Request the CD-Online homepage or `http://10.77.0.1/` | Return the local `FROG_START` HTML. The separate `/frog.gif` request retrieves the original GIF from FrogFind once per call. |
 | Use the FrogFind form | Send the query or public URL to FrogFind via HTTPS. FrogFind produces results or a reader page. The Pi turns the response into small pages with local links. |
+| Use Goto for a new public hostname | Pass the HTTP URL to the FrogFind reader. Follow Continue if prompted. |
 | Use Goto for a hostname in `[sites]` | Fetch the path directly using the configured upstream scheme. This route does not simplify modern HTML. |
 
 **Example search.** The Philips CD-i shortcut requests `/philips.htm`. The Pi fetches `https://frogfind.com/?q=Philips+CD-i`. It replaces each long result URL with a short local address such as `/f1234abcd.htm`. Selecting a result uses the stored FrogFind reader link. The player never needs to negotiate TLS or process long reader URLs.
@@ -106,7 +109,7 @@ The gateway source is under `pi/` in the repository. The ZIP contains the conten
 | Where to look | What to change or inspect |
 |---|---|
 | `main`, `Private`, `TCP`, `UDP` | Listener lifecycle, address binding and allowed player address. |
-| `addresses`, `answer`, `DNS` | Local hostname table and DNS packet handling. |
+| `Addresses`, `reader_hostname`, `answer`, `DNS` | Local hostname table and DNS packet handling. |
 
 ### Inside web.py
 
@@ -114,7 +117,7 @@ The gateway source is under `pi/` in the repository. The ZIP contains the conten
 |---|---|
 | `Web.do_GET` | Maps an incoming destination and path to the homepage, logo, reader or a configured site. |
 | `FROG_START`, `frog_logo` | Homepage layout, links, credits and GIF caching. |
-| `frog_query`, `frog_link`, `frog_request` | Search terms, URLs, accepted result destinations and FrogFind requests. |
+| `frog_query`, `frog_link`, `frog_request`, `frog_page` | Search terms, URLs, accepted result destinations and FrogFind requests. |
 | `FrogPage`, `FrogStore` | HTML filtering, short links and pages kept in memory. |
 | `fetch`, `web_reason`, `check_web` | Public IPv4 lookup, HTTP or verified HTTPS requests, response limits, redirects and error reporting. |
 

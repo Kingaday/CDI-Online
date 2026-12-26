@@ -23,6 +23,10 @@ Use dummy values on the player with the Aberdeen profile. The Pi accepts any dia
 - [Architecture, network ports and file guide](pi/ARCHITECTURE.md)
 - [Issue 02 reverse engineering and NNTP findings](RESEARCH.md)
 
+## Browsing from Goto
+
+Enter `http://example.org/` in [Goto](pi/README.md#open-a-url-from-goto) to use FrogFind without adding the site to the configuration. Select **Continue** if prompted. FrogFind receives the full public URL, including its query. Use `[sites]` only for direct access.
+
 ## Hardware results
 
 The Issue 02 setup was tested again after the software upgrade and after removing the old local credentials and sample websites. The [four configuration sections](pi/README.md#configuration) are enough for a working installation.

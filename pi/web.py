@@ -293,6 +293,10 @@ def frog_request(store, path):
         action, target = store.get(route[2:10])
         if action == 'page':
             return target
+    return frog_page(store, target)
+
+
+def frog_page(store, target):
     mode = {'/read':'reader', '/about':'about', '/':'search'}.get(target.partition('?')[0], 'page')
     dial.event('FrogFind',mode)
     kind, body = fetch('frogfind.com','https',target)
@@ -331,7 +335,7 @@ class Web(http.server.BaseHTTPRequestHandler):
             original = local_ip
         local = original in (local_ip, OLD)
         sites = self.server.cfg['sites']
-        host = next((h for h in sites if self.server.names[h] == original), None)
+        host = None if local else self.server.names.destination(original)
         route = self.path.partition('?')[0].lower()
         if local and route == '/news.htm':
             kind, body = 'text/html', news.picker(self.path, self.server.news)
@@ -355,12 +359,17 @@ class Web(http.server.BaseHTTPRequestHandler):
             dial.event('FrogFind homepage')
             kind, body = 'text/html', FROG_START
         elif host and self.path.startswith('/') and not self.path.startswith('//'):
-            dial.event('GET', host)
             try:
-                kind, body = fetch(host, sites[host], self.path)
+                if host in sites:
+                    dial.event('GET', host)
+                    kind, body = fetch(host, sites[host], self.path)
+                else:
+                    dial.event('Goto via FrogFind')
+                    target = frog_query(f'http://{host}{self.path}')
+                    kind, body = 'text/html', frog_page(self.server.frog, target)
             except WEB_ERRORS as err:
                 reason = web_reason(err)
-                dial.event('Fetch failed', host, reason)
+                dial.event('Fetch failed', reason)
                 self.send_error(502, reason)
                 return
         else:

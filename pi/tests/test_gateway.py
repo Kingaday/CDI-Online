@@ -80,14 +80,32 @@ class TestGateway(unittest.TestCase):
 
     def test_default_sites(self):
         self.assertEqual(self.cfg['sites'], {})
-        self.assertEqual(g.addresses(self.cfg)['www.cd-online.co.uk'], g.PI)
+        self.assertEqual(g.Addresses(self.cfg).resolve('www.cd-online.co.uk'), g.PI)
 
     def test_dns(self):
         self.cfg['sites'] = {'example.org': 'https'}
         q = bytes.fromhex('123401000001000000000000')+b'\x07example\x03org\x00\x00\x01\x00\x01'
-        names = g.addresses(self.cfg)
+        names = g.Addresses(self.cfg)
         self.assertEqual(g.answer(q,names)[-4:],socket.inet_aton('198.18.1.1'))
-        self.assertEqual(g.answer(q.replace(b'org',b'net'),names)[3],3)
+        self.assertEqual(g.answer(q.replace(b'org',b'lan'),names)[3],3)
+        ip = socket.inet_ntoa(g.answer(q.replace(b'org', b'net'), names)[-4:])
+        self.assertTrue(ip.startswith('198.19.'))
+        self.assertEqual(names.destination(ip), 'example.net')
+
+    def test_reader_names_are_bounded(self):
+        names = g.Addresses(self.cfg)
+        names.MAX_READER_SITES = 2
+        for host in ('localhost', 'printer.local', '10.77.0.1', 'user@site.org',
+                     'bad/host.net', '-site.net', 'a..org', 'private.home.arpa'):
+            self.assertIsNone(names.resolve(host))
+        first = names.resolve('example.org')
+        second = names.resolve('example.net')
+        self.assertNotEqual(first, second)
+        self.assertIsNone(names.resolve('another.org'))
+        self.assertEqual(names.resolve('example.org'), first)
+        self.assertEqual(names.destination(first), 'example.org')
+        self.assertEqual(names.resolve('news.cd-online.co.uk'), g.PI)
+        self.assertIsNone(g.Addresses(self.cfg).destination(first))
 
 if __name__ == '__main__':
     unittest.main()

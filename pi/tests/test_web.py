@@ -15,11 +15,43 @@ class DirectWebTest(unittest.TestCase):
         client = Mock()
         client.makefile.return_value = io.BytesIO(b'GET /index HTTP/1.0\r\n\r\n')
         client.getsockopt.return_value = b'\0'*4+socket.inet_aton('198.18.1.1')+b'\0'*8
-        srv = Mock(server_address=(gateway.PI, 8080), cfg=cfg,names=gateway.addresses(cfg))
+        srv = Mock(server_address=(gateway.PI, 8080), cfg=cfg,names=gateway.Addresses(cfg))
         with patch('web.fetch',return_value=('text/plain',b'ok')) as upstream, patch.object(socket,'SOL_IP',0,create=True):
             web.Web(client, ('10.77.0.2',1234),srv)
             upstream.assert_called_once_with('example.org','https','/index')
             client.sendall.assert_any_call(b'ok')
+
+    def test_goto_from_dns_without_host_header(self):
+        cfg = {'sites': {}}
+        names = gateway.Addresses(cfg)
+        srv = Mock(server_address=(gateway.PI, 8080), cfg=cfg, names=names, frog=web.FrogStore())
+        question = bytes.fromhex('123401000001000000000000') + b'\x07Example\x03ORG\x00\x00\x01\x00\x01'
+        address = gateway.answer(question, names)[-4:]
+        gateway.answer(question.replace(b'ORG', b'NET'), names)
+        client = Mock()
+        client.makefile.return_value = io.BytesIO(b'GET /Some%20Path?a=1&b=2 HTTP/1.0\r\n\r\n')
+        client.getsockopt.return_value = b'\0'*4 + address + b'\0'*8
+        page = b'<p>Reader text</p><a href="/read?a=https://example.org/next">More</a>'
+        with patch('web.fetch', return_value=('text/html', page)) as upstream, \
+                patch.object(socket, 'SOL_IP', 0, create=True):
+            web.Web(client, ('10.77.0.2', 1234), srv)
+            upstream.assert_called_once_with('frogfind.com', 'https',
+                '/read?a=http%3A%2F%2Fexample.org%2FSome%2520Path%3Fa%3D1%26b%3D2')
+        reply = b''.join(call.args[0] for call in client.sendall.call_args_list)
+        self.assertIn(b'HTTP/1.0 200', reply)
+        self.assertIn(b'Reader text', reply)
+        self.assertRegex(reply, rb'http://10[.]77[.]0[.]1/f[0-9a-f]{8}[.]htm')
+
+    def test_unknown_destination_does_not_fetch(self):
+        cfg = {'sites': {}}
+        srv = Mock(server_address=(gateway.PI, 8080), cfg=cfg, names=gateway.Addresses(cfg))
+        client = Mock()
+        client.makefile.return_value = io.BytesIO(b'GET / HTTP/1.0\r\nHost: example.org\r\n\r\n')
+        client.getsockopt.return_value = b'\0'*4 + socket.inet_aton('192.168.1.1') + b'\0'*8
+        with patch('web.fetch') as upstream, patch.object(socket, 'SOL_IP', 0, create=True):
+            web.Web(client, ('10.77.0.2', 1234), srv)
+            upstream.assert_not_called()
+        self.assertIn(b'403', client.sendall.call_args_list[0].args[0])
 
     def test_private(self):
         with patch('socket.getaddrinfo', return_value=[(2,1,6,'',('192.168.1.1',0))]):

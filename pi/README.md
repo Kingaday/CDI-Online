@@ -172,6 +172,16 @@ The Pi collects the message locally, then opens a new verified TLS connection. `
 
 ## FrogFind search and reader
 
+### Open a URL from Goto
+
+Enter `http://example.org/` directly in **Goto** and select **Continue** if FrogFind asks. Leave `[sites]` empty to use the reader for ordinary public hostnames. No configuration change or restart is needed for each new site. Use `http://` on the player, or paste a full HTTPS URL into the FrogFind homepage form. The player cannot make a modern TLS connection itself.
+
+The Pi sends the hostname, path and query to FrogFind over HTTPS, including for links to unlisted sites from direct pages. Use only public URLs. Keep private links, passwords and tokens out of Goto. IP addresses, single names and common local suffixes such as `.local` are outside this automatic route. Built-in CD-Online addresses still work locally. Entries in `[sites]` bypass the reader.
+
+Look for `DNS 198.19.` followed by `Goto via FrogFind` and `FrogFind reader` in the journal. If you see `GET example.org`, check whether that site is still listed in `[sites]`. If a cached destination fails after reconnecting, retry after the DNS entry expires.
+
+### Search and navigation
+
 The gateway serves FrogFind by default for the CD-Online login homepage and the Pi root. The CD-i requests the original 174 by 80 GIF from the Pi, which retrieves it from FrogFind once per call. Enable Images on the player to see it. If needed, use Goto and enter `http://10.77.0.1/frog.htm`. Try **Philips CD-i search** or type a search in the form. To read a public page, enter its complete http:// or https:// address in that form. Follow **Continue** when FrogFind asks. Directly visiting `http://10.77.0.1/philips.htm` starts the sample search without a form. Each results page and article has short links. Next advances through the local text, while Next Page in the search results queries FrogFind for more matches. Use Back for the previous page. If a link expires after reconnecting, search again.
 
 The gateway sends submitted searches and reader URLs to [FrogFind](https://frogfind.com/) over HTTPS. Use only public URLs and ordinary searches. Keep passwords, private links and sensitive queries out of this form. FrogFind handles external pages. The Pi removes styles, images, scripts and forms from the returned results and keeps up to 2048 short link or page entries in memory per call. Some articles may exceed the size limit or be unavailable. Other configured website links still use the original direct routing.
@@ -237,7 +247,7 @@ For a first test, compose a short plain-text message addressed to yourself. Look
 
 ### Web access
 
-Add trusted hostnames to [sites] using the example format. Always type http:// on the CD-i. The Pi uses the configured upstream scheme per host, validates HTTPS certificates, and serves the result to the player over the private cleartext link. The local DNS server gives each configured origin a distinct 198.18.1.x address. Linux SO_ORIGINAL_DST recovers this address after translation, even for HTTP/1.0 requests without Host. Unknown DNS names fail locally. Only GET is supported. Small direct HTML, plain text, JPEG and GIF responses up to 256 KiB work best. Same-host redirects and gzip responses are supported. Cross-host redirects, JS rendering, HTTPS links on the player, forms, cookies, headers for authentication and modern page conversion are outside this prototype. Avoid entering sensitive information or visiting untrusted sites on this legacy browser.
+For direct access without FrogFind, add trusted hostnames to `[sites]` using the example format. Always type http:// on the CD-i. The Pi uses the configured upstream scheme per host, validates HTTPS certificates, and serves the result to the player over the private cleartext link. The local DNS server gives each configured origin a distinct 198.18.1.x address. Linux SO_ORIGINAL_DST recovers this address after translation, even for HTTP/1.0 requests without Host. Other eligible hostnames use the [automatic reader](#open-a-url-from-goto). Only GET is supported. Small direct HTML, plain text, JPEG and GIF responses up to 256 KiB work best. Same-host redirects and gzip responses are supported. Cross-host redirects, JS rendering, HTTPS links on the player, forms, cookies, headers for authentication and modern page conversion are outside this prototype. Avoid entering sensitive information or visiting untrusted sites on this legacy browser.
 
 ## 5. Automatic answering
 

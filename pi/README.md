@@ -20,7 +20,7 @@ The installer uses sudo for packages, the service account and system files. It p
 
 ## Updating a working SLIP installation with mail and news
 
-Dial-in accepts any credentials after this update. Existing `[local]` values still protect POP3 only. Before removing that section, copy its values into `local_user` and `local_password` under `[mail]` if you use real POP3 and have no overrides. Keep the provider `user` and `password` unchanged.
+The Pi accepts any dial-in and POP3 credentials from the player. After upgrading, you can delete the old `[local]` section and the `local_user` and `local_password` entries under `[mail]`. They are ignored. Keep the provider `user` and `password` unchanged. Never enter your provider password on the CD-i.
 
 Extract the new ZIP into a fresh directory so older test files do not interfere with discovery. From that directory, run these commands between calls. Install `web.py` together with `gateway.py`. This preserves `/etc/cdi.toml`, including existing direct sites.
 
@@ -57,7 +57,7 @@ The Dell needs a Linux driver exposing a usable serial modem with AT commands an
 
 Select the first number **01224418025** (Aberdeen) on the CD-i, using tone dialing on the isolated line. The Pi answers on detection of dialing and does not check the number. The disc maps this entry to Pipex, provider 0. Enter any subscriber ID and password the player accepts, for example **12345** and **DDDDD**. The Pi prompts for both and discards the replies. Use dummy values because the modem link carries them in plain text. If protocol selection is available choose SLIP. This profile was verified on Issue 02 hardware. Saved settings could change the protocol.
 
-**Access control.** Anyone who can call the modem can use enabled SMTP and Usenet posting. Keep the line private, including on a PBX.
+**Access control.** Anyone who can call the modem can read and permanently delete mail, send messages and post to Usenet when those services are configured. Keep the line private, including on a PBX.
 
 ## 2. Install and configure
 
@@ -162,7 +162,6 @@ Enable POP3 access at the provider. Keep the CD-i’s local login and original m
 | `host` | POP3 hostname, e.g. `mail.eclipso.de`. Leave empty for a simulated empty mailbox. |
 | `user` | Provider login. Use the full email address for eclipso and for SMTP. |
 | `password` | Password accepted by the provider for mail clients. |
-| `local_user`, `local_password` | For real POP3 only, enter the CD-i subscriber ID and dummy password. Never enter your provider password on the player. |
 | `smtp_host` | Optional [outgoing mail server](#sending-email). |
 
 The Pi connects using verified TLS on port 995 and POP3 USER/PASS. OAuth-only accounts require an adapter. Restart `cdi.service` between calls after changing settings.
@@ -207,7 +206,7 @@ sudo systemctl restart cdi.service
 sudo journalctl -fu cdi.service
 ```
 
-Keep the original CD-i server and local credentials. Keep the modem on an isolated cable accessible only to trusted users. On that link the player submits plain text without separate SMTP authentication. Anyone with dial-in access can send as the configured account. The Pi rebuilds the message with your actual email address as From and sends to one ASCII recipient. It treats the CD-i subject and body as Latin-1, converts to UTF-8 and limits incoming message data to 256 KiB. No attachments or additional recipients are supported.
+Keep the original CD-i server settings and use dummy credentials. Keep the modem on an isolated cable accessible only to trusted users. On that link the player submits plain text without separate SMTP authentication. Anyone with dial-in access can send as the configured account. The Pi rebuilds the message with your actual email address as From and sends to one ASCII recipient. It treats the CD-i subject and body as Latin-1, converts to UTF-8 and limits incoming message data to 256 KiB. No attachments or additional recipients are supported.
 
 For a first test, compose a short plain-text message addressed to yourself. Look for `SMTP provider accepted message` and check webmail for delivery. If the journal reports an unknown outcome, check delivery before retrying. The Pi has no outbound queue and never retries automatically. Provider acceptance does not guarantee delivery.
 

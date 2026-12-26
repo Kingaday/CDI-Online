@@ -4,7 +4,6 @@ from email.errors import MessageError
 from email.message import EmailMessage
 from email.parser import BytesParser
 from email.utils import formatdate, make_msgid
-import hmac
 from itertools import islice
 import poplib
 import quopri
@@ -22,20 +21,10 @@ MAX_PREVIEW_LINES = 100
 MAX_COMPACT_CHECKS = 10
 
 
-def mailbox(cfg, user, password):
+def mailbox(cfg):
     mail = cfg['mail']
     if not mail['host']:
         return None
-    # Older installs shared the dial-in credentials with POP3.
-    previous = cfg.get('local', {})
-    local_user = mail.get('local_user', previous.get('user'))
-    local_password = mail.get('local_password', previous.get('password'))
-    if not local_user or not local_password:
-        raise PermissionError
-    accepted = any(hmac.compare_digest(user, (prefix + local_user).encode('ascii'))
-                   for prefix in ('', 'cdo', 'S', 'h'))
-    if not accepted or not hmac.compare_digest(password, local_password.encode('ascii')):
-        raise PermissionError
     remote = poplib.POP3_SSL(mail['host'], 995, timeout=15, context=ssl.create_default_context())
     try:
         remote.user(mail['user'])
@@ -216,7 +205,8 @@ def pop_session(stream, write, cfg):
                 dial.event('POP3 compact letter', size, 'to', mail_size(letter), 'bytes')
         return mail_size(letters[n]) if n in letters else size
 
-    user = remote = None
+    remote = None
+    user_seen = False
     ready = False
     send(b'+OK CD-i')
     try:
@@ -243,11 +233,12 @@ def pop_session(stream, write, cfg):
                 send(b'+OK bye')
                 return
             if not ready:
-                if cmd == b'USER' and arg:
-                    user = arg
+                # The isolated link is trusted. Only the command order matters.
+                if cmd == b'USER':
+                    user_seen = True
                     send(b'+OK')
-                elif cmd == b'PASS' and user:
-                    remote = mailbox(cfg, user, arg)
+                elif cmd == b'PASS' and user_seen:
+                    remote = mailbox(cfg)
                     ready = True
                     send(b'+OK')
                 else:

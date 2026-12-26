@@ -15,7 +15,7 @@ sudo systemctl start cdi.service
 sudo journalctl -fu cdi.service
 ```
 
-Use dummy values on the player with the Aberdeen profile. The Pi accepts any dial-in ID and password. Anyone who can reach the modem can use enabled SMTP and Usenet posting. Keep the remote mailbox empty for the first test.
+Use dummy values on the player with the Aberdeen profile. The Pi accepts any dial-in and POP3 credentials. Anyone who can reach the modem can read, delete or send mail and post to Usenet when those services are configured. Keep the remote mailbox empty for the first test.
 
 - [Hardware, setup and troubleshooting](pi/README.md)
 - [Architecture, network ports and file guide](pi/ARCHITECTURE.md)

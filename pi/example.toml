@@ -17,9 +17,6 @@ password = ""
 # For eclipso set smtp_host = "mail.eclipso.de". Empty disables sending.
 smtp_host = ""
 # Bin + sync deletes mail on the POP3 server after a successful QUIT.
-# For real POP3, enter the CD-i ID and dummy password here.
-local_user = ""
-local_password = ""
 
 [sites]
 # Optional direct sites, one per line. FrogFind works with this table empty.

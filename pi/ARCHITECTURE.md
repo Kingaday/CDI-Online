@@ -53,7 +53,7 @@ The `network` script applies destination NAT to packets arriving on `cdi0` from 
 |---|---|---|
 | DNS, UDP 53 | `10.77.0.1:1053` | Local lookup table. Unknown names get a negative answer. |
 | SMTP, TCP 25 | `10.77.0.1:8025` | CD-i HELO and DATA on the private link. Pi authenticates to the configured provider using verified TLS on TCP 465. |
-| POP3, TCP 110, including `194.130.212.34` | `10.77.0.1:8110` | Empty mailbox by default. If configured, the Pi connects to the provider on TCP 995 with TLS. |
+| POP3, TCP 110, including `194.130.212.34` | `10.77.0.1:8110` | Empty mailbox by default. The Pi ignores the values in USER and PASS. If configured, it logs in to the provider on TCP 995 over TLS using only the credentials in `[mail]`. |
 | NNTP, TCP 119 | `10.77.0.1:8119` | Mixmin over TLS on port 563. Optional POST uses a fresh connection after buffering the article. |
 | HTTP, TCP 80 | `10.77.0.1:8080` | Local HTML, a FrogFind request, or a request to a configured origin. |
 | ICMP echo to `194.130.212.34` | Linux at `10.77.0.1` | Local reply if permitted by the kernel and firewall. |
@@ -85,7 +85,7 @@ The gateway source is under `pi/` in the repository. The ZIP contains the conten
 |---|---|---|
 | `cdi.service` | `/etc/systemd/system/cdi.service` | Active SLIP service, privileges, startup, cleanup and retry. |
 | `network` | `/opt/cdi/network` | Shell script for the virtual interface, addresses, NAT and firewall. Records successful setup in `/run/cdi-gateway.active`. |
-| `mail.py` | `/opt/cdi/mail.py` | POP3 authentication, TLS connection, listing, previews, retrieval and MIME conversion. Forwards DELE to the provider, cancels with RSET and commits pending deletions on QUIT. Also handles outbound SMTP, sender replacement and TLS login. |
+| `mail.py` | `/opt/cdi/mail.py` | POP3 prompts, provider login over TLS, listing, previews, retrieval and MIME conversion. Forwards DELE to the provider, cancels with RSET and commits pending deletions on QUIT. Also handles outbound SMTP, sender replacement and TLS login. |
 | `news.py` | `/opt/cdi/news.py` | Group picker, NNTP bridge and live reader check. |
 | `gateway.py` | `/opt/cdi/gateway.py` | Configuration, DNS, listener startup and modem handoff. |
 | `web.py` | `/opt/cdi/web.py` | HTTP, FrogFind, direct sites and upstream checks. |
@@ -161,4 +161,4 @@ sudo systemctl restart cdi.service
 
 The Version 2 hardware logs confirm modem carrier, local login, SLIP, a TCP connection to the POP3 handler, DNS requests and HTTP requests. The player displayed the simplified live example page and FrogFind homepage with the logo. The full search and reader path was tested from the Mac. A completed search on the player, the most recent credits layout, and automatic homepage refresh still need hardware confirmation. The CD-i received, sent, replied to and deleted real eclipso mail. The player still displays “letter truncated” for some messages. The Version 1 footage does not establish a successful IP session. The former 502 cause remains unresolved.
 
-The gateway does not implement unrestricted Internet routing. The isolated cable controls access. Anyone who can dial in can send mail or post news when those features are enabled. Keep provider passwords on the Pi.
+The gateway does not implement unrestricted Internet routing. The isolated cable controls access. Anyone who can dial in can read, permanently delete or send mail and post news when those features are enabled. Keep provider passwords on the Pi.

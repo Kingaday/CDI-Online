@@ -45,7 +45,7 @@ Select the first number **01224418025** (Aberdeen) on the CD-i, using tone diali
 
 ### Existing installation
 
-From the newly extracted directory run `sudo python3 aberdeen.py` to update only the two local login values in /etc/cdi.toml. It prompts for a new local password and preserves serial and upstream mail settings. Then go to section 3. No new installation is needed.
+To change the dial-in credentials, run `sudoedit /etc/cdi.toml` and update `user` and `password` under `[local]`. Use the same values on the player and restart `cdi.service` between calls.
 
 ## 2. Install and configure
 

@@ -92,7 +92,6 @@ The gateway source is under `pi/` in the repository. The ZIP contains the conten
 | `example.toml` | Copied to `/etc/cdi.toml` | Configuration template. The installed file holds actual settings. Protect any real mailbox credentials. |
 | `preflight.py` | `/opt/cdi/preflight.py` | Checks local settings, TUN, routes and the serial port. Sends modem initialization commands. Run with the service stopped. |
 | `setup.sh` | Installer folder only | Fresh installation, dependencies, tests, service account, file copies and preflight. |
-| `aberdeen.py` | Installer folder only | Optional migration of installed local login values using the template ID and a prompted password. Preserves modem and mail settings. |
 | `test_mail.py` | Installer folder only | Simulated POP3, SMTP, MIME conversion and deletion tests. |
 | `test_gateway.py` | Installer folder only | Simulated protocol and routing tests. Run `python3 -m unittest -v` from the package directory. |
 | `README.md` | Installer folder only | Setup, operating instructions and troubleshooting. |

@@ -271,14 +271,6 @@ class AberdeenTest(unittest.TestCase):
         dial.login(port,cfg)
         self.assertIn(b'MTU is',port.write.call_args.args[0])
 
-    def test_preserve_settings(self):
-        import aberdeen
-        text = '[modem]\ndevice = "/dev/ttyACM1"\n[local]\nuser = "old"\npassword = "old"\n[mail]\nuser = "mail"\npassword = "remote"\n'
-        values = dict(user='12345',password='testonly')
-        result = aberdeen.update(text,values)
-        self.assertEqual(tomllib.loads(result),dict(tomllib.loads(text),local=values))
-        self.assertEqual(aberdeen.update(result,values),result)
-
 
 if __name__ == '__main__':
     unittest.main()

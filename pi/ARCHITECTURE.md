@@ -95,7 +95,7 @@ The gateway source is under `pi/` in the repository. The ZIP contains the conten
 | `ppp_call.py` | `/opt/cdi/ppp_call.py` | Experimental Dutch login and handoff to Linux pppd. Launches the application listeners separately as `cdi`. |
 | `setup.sh` | Installer folder only | Fresh installation, dependencies, tests, service account, file copies and preflight. |
 | `aberdeen.py` | Installer folder only | Optional migration of installed local login values using the template ID and a prompted password. Preserves modem and mail settings. |
-| `test_mail.py` | Installer folder only | Simulated POP3 and message formatting tests. |
+| `test_mail.py` | Installer folder only | Simulated POP3, SMTP, MIME conversion and deletion tests. |
 | `test_gateway.py` | Installer folder only | Simulated protocol and routing tests. Run `python3 -m unittest -v` from the package directory. |
 | `README.md` | Installer folder only | Setup, operating instructions and troubleshooting. |
 | `ARCHITECTURE.md` | Installer folder only | This guide. |
@@ -131,7 +131,7 @@ The gateway source is under `pi/` in the repository. The ZIP contains the conten
 |---|---|
 | Modem path, tone, timing or serial speed | `[modem]` in `/etc/cdi.toml` |
 | Local subscriber ID and test password | `[local]` |
-| Remote POP3 provider and separate credentials | `[mail]` |
+| POP3 and optional SMTP provider settings | `[mail]` |
 | Direct hostnames and HTTP or HTTPS choice | `[sites]` |
 | Homepage, logo or search web layout | `/opt/cdi/gateway.py` |
 
@@ -146,6 +146,8 @@ sudo nft list table ip cdi_gateway
 
 # Check an upstream site without dialing
 sudo -u cdi python3 /opt/cdi/gateway.py /etc/cdi.toml --check-web example.org
+# Optional SMTP login test without sending a message
+sudo -u cdi python3 /opt/cdi/gateway.py /etc/cdi.toml --check-smtp
 
 # After a configuration or Python change
 sudo systemctl restart cdi.service
@@ -153,6 +155,6 @@ sudo systemctl restart cdi.service
 
 ## Evidence and limits
 
-The Version 2 hardware logs confirm modem carrier, local login, SLIP, a TCP connection to the POP3 handler, DNS requests and HTTP requests. The player displayed the simplified live example page and FrogFind homepage with the logo. The full search and reader path was tested from the Mac. A completed search on the player, the most recent credits layout, automatic homepage refresh and PPP still need hardware confirmation. The CD-i opened real POP3 mail from eclipso. The Version 1 footage does not establish a successful IP session. The former 502 cause remains unresolved.
+The Version 2 hardware logs confirm modem carrier, local login, SLIP, a TCP connection to the POP3 handler, DNS requests and HTTP requests. The player displayed the simplified live example page and FrogFind homepage with the logo. The full search and reader path was tested from the Mac. A completed search on the player, the most recent credits layout, automatic homepage refresh and PPP still need hardware confirmation. The CD-i received, sent, replied to and deleted real eclipso mail. The player still displays “letter truncated” for some messages. The Version 1 footage does not establish a successful IP session. The former 502 cause remains unresolved.
 
 The gateway does not implement unrestricted Internet routing. If SMTP is enabled, the CD-i dial-in account can send as the configured mailbox. It uses plaintext protocols on the isolated link. Replace the placeholder password in the installed configuration. Keep it separate from real accounts.

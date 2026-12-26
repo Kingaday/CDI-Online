@@ -92,8 +92,14 @@ Issue 02 builds links with `post:%s` for composition and a longer form for repli
 
 The 68000 comparisons at 0x10C84, 0x10D78 and 0x10E42 test the message size against 0x1000. The greater-than path selects TOP %d 60 and the other path selects RETR %d. The player contains the text “letter truncated” at 0x3329E. A long header block or an HTML alternative can put short letters over this threshold before the Pi converts them.
 
+At 0xE906 the display path compares the stored size with 4096 and branches past the warning only when strictly smaller. The gateway compacts some messages, but the latest hardware test still showed “letter truncated”. This remains open.
+
 ## Issue 02 SMTP
 
-The command templates between 0x11D58 and 0x11F3F include HELO, RSET, MAIL FROM, RCPT TO, DATA and QUIT. The player checks for 220, 250, 354 and 221 responses. It emits X-Sender, MIME-Version, Content-Type, To, From, Subject and X-Mailer headers. The gateway replaces the legacy identity, uses the single envelope recipient and sends plain text. This exchange has been simulated locally and still needs hardware confirmation.
+The command templates between 0x11D58 and 0x11F3F include HELO, RSET, MAIL FROM, RCPT TO, DATA and QUIT. The player checks for 220, 250, 354 and 221 responses. It emits X-Sender, MIME-Version, Content-Type, To, From, Subject and X-Mailer headers. The gateway replaces the legacy identity, uses the single envelope recipient and sends plain text. Sending a new message through eclipso worked on hardware.
 
-At 0xE906 the display path compares the stored size with 4096 and branches past the warning only when strictly smaller. The From parsing paths near 0xD7EC and 0xDA0E copy 60 characters and replace the opening angle bracket with a parenthesis. This makes display-name addresses a possible cause of reply failures. Confirm with a fresh message on the player.
+The From parsing paths near 0xD7EC and 0xDA0E copy 60 characters and replace the opening angle bracket with a parenthesis. The gateway reduces single display-name addresses to bare mailboxes. The player successfully sent a reply after this change.
+
+## Issue 02 deletion
+
+The disc contains DELE commands at 0x12097 and 0x120B3. A hardware test confirmed that using Bin and syncing deleted the message on eclipso. The offline tests also cover cancellation with RSET, disconnection before QUIT and missing provider confirmation.

@@ -16,6 +16,10 @@ import ssl
 import dial
 
 LIMIT = 256 * 1024
+# Issue 02 selects TOP n 60 instead of RETR above this size.
+PLAYER_MAIL_LIMIT = 4096
+MAX_PREVIEW_LINES = 100
+MAX_COMPACT_CHECKS = 10
 
 
 def mailbox(cfg, user, password):
@@ -133,10 +137,6 @@ def player_headers(lines):
     return [row for rows in headers for row in rows] + lines[split:]
 
 
-# Issue 02 selects TOP n 60 instead of RETR when LIST reports >4096.
-PLAYER_MAIL_LIMIT = 4096
-
-
 def mail_size(lines):
     return sum(len(row) + 2 for row in lines)
 
@@ -161,7 +161,7 @@ def compact_headers(rendered):
 def short_letter(remote, n, original_size):
     """Only advertise a shorter size if the whole plain text fits."""
     try:
-        lines = remote.top(n, 100)[1]
+        lines = remote.top(n, MAX_PREVIEW_LINES)[1]
         size = mail_size(lines)
         if size > LIMIT or b'' not in lines:
             return
@@ -175,7 +175,7 @@ def short_letter(remote, n, original_size):
                         and parts[0].get_content_type() == 'text/plain'
                         and msg.get_body(preferencelist=('plain',)) is parts[0])
             if not complete:
-                if lines.index(b'') + 101 > len(lines):
+                if len(lines) - lines.index(b'') - 1 < MAX_PREVIEW_LINES:
                     dial.event('POP3 preview size differs from LIST', size, original_size)
                     return
                 lines = remote.top(n, original_size)[1]
@@ -195,14 +195,15 @@ def short_letter(remote, n, original_size):
 
 def pop_session(stream, write, cfg):
     def send(data):
-        write(data+b'\r\n')
+        write(data + b'\r\n')
+
     # Bound speculative TOP requests and keep compact copies for this login only.
     letters = {}
     checked = set()
     pending = set()
 
     def listed_size(n, size):
-        if PLAYER_MAIL_LIMIT <= size <= LIMIT and n not in checked and len(checked) < 10:
+        if PLAYER_MAIL_LIMIT <= size <= LIMIT and n not in checked and len(checked) < MAX_COMPACT_CHECKS:
             checked.add(n)
             letter = short_letter(remote, n, size)
             if letter is not None:
@@ -248,8 +249,8 @@ def pop_session(stream, write, cfg):
                     send(b'-ERR login required')
                 continue
             if cmd == b'STAT':
-                count, total = remote.stat() if remote else (0,0)
-                send(b'+OK %d %d' % (count,total))
+                count, total = remote.stat() if remote else (0, 0)
+                send(b'+OK %d %d' % (count, total))
             elif cmd == b'LIST' and not arg:
                 lines = remote.list()[1] if remote else []
                 dial.event('POP3 LIST messages', len(lines))
@@ -258,7 +259,7 @@ def pop_session(stream, write, cfg):
                     n, size = map(int, item.split()[:2])
                     send(b'%d %d' % (n, listed_size(n, size)))
                 send(b'.')
-            elif cmd in (b'TOP',b'RETR',b'LIST') and remote:
+            elif cmd in (b'TOP', b'RETR', b'LIST') and remote:
                 args = arg.split()
                 if len(args) != (2 if cmd == b'TOP' else 1) or not all(a.isdigit() for a in args):
                     send(b'-ERR arguments')
@@ -275,9 +276,9 @@ def pop_session(stream, write, cfg):
                 if n in letters:
                     lines = letters[n]
                     if cmd == b'TOP':
-                        lines = lines[:lines.index(b'') + 1 + min(int(args[1]), 100)]
+                        lines = lines[:lines.index(b'') + 1 + min(int(args[1]), MAX_PREVIEW_LINES)]
                 elif cmd == b'TOP':
-                    preview = min(int(args[1]), 100)
+                    preview = min(int(args[1]), MAX_PREVIEW_LINES)
                     lines = remote.top(n, preview)[1]
                 elif original <= LIMIT:
                     lines = remote.retr(n)[1]
@@ -302,10 +303,10 @@ def pop_session(stream, write, cfg):
                     send(b'.'+s if s.startswith(b'.') else s)
                 send(b'.')
             elif cmd == b'DELE':
-                if not remote or not arg.isdigit() or not int(arg) or int(arg) in pending:
+                n = int(arg) if arg.isdigit() else 0
+                if not remote or not n or n in pending:
                     send(b'-ERR invalid message number')
                     continue
-                n = int(arg)
                 try:
                     remote.dele(n)
                 except poplib.error_proto:

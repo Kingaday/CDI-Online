@@ -141,7 +141,21 @@ From the installed folder run `sudo -u cdi python3 /opt/cdi/gateway.py /etc/cdi.
 
 ## 4. Enable real mail and web access
 
-For POP3 use a dedicated small mailbox with POP enabled. First check whether the provider removes or archives retrieved messages automatically. Edit /etc/cdi.toml on the Pi. Under [mail] set host to the provider's DNS name, user to its account name and password to a provider-approved app password. Keep those credentials off the CD-i. The Pi uses verified implicit TLS on 995 with USER/PASS. OAuth-only accounts require an additional adapter. If the player's local mail username differs, set local_user and local_password to the CD-i values. Bin and sync can permanently delete messages from the provider. The proxy decodes quoted-printable and base64 plain text for TOP and RETR. It prefers the inline plain-text part of multipart mail. HTML-only mail passes through unchanged. Characters outside Latin-1 become question marks in converted messages. It caps full-message retrieval at 256 KiB and player previews at 100 lines. A large mailbox or complex MIME can exceed the player's capabilities. On LIST, the Pi can request TOP previews for up to ten messages of at least 4096 bytes and within the retrieval limit. It keeps compact plain-text copies in memory for that POP3 session only. Longer or incomplete messages retain their original listing size. STAT reports visible messages with their original sizes.
+**Upgrading from the earlier read-only mailbox?** The CD-i Bin now deletes messages from the provider on sync. Use a dedicated test mailbox and check the provider’s retention settings first.
+
+### Receiving email
+
+Enable POP3 access at the provider. Keep the CD-i’s local login and original mail server settings. Edit the existing `[mail]` section in `/etc/cdi.toml` on the Pi. Keep provider credentials out of the repository and off the player.
+
+| Setting | Value |
+| --- | --- |
+| `host` | POP3 hostname, e.g. `mail.eclipso.de`. Leave empty for a simulated empty mailbox. |
+| `user` | Provider login. Use the full email address for eclipso and for SMTP. |
+| `password` | Password accepted by the provider for mail clients. |
+| `local_user`, `local_password` | Optional overrides if the player sends different POP3 credentials from the dial-in login. |
+| `smtp_host` | Optional [outgoing mail server](#sending-email). |
+
+The Pi connects using verified TLS on port 995 and POP3 USER/PASS. OAuth-only accounts require an adapter. Restart `cdi.service` between calls after changing settings.
 
 ### Deleting mail on the server
 
@@ -151,7 +165,13 @@ The Pi forwards each DELE to the provider and logs `POP3 provider marked for del
 
 ### Message display and replies
 
-The CD-i stores only 60 characters of the sender and alters angle brackets. The gateway simplifies single From and Reply-To fields to bare mailboxes. Check the recipient on the CD-i before sending. A cached letter may retain the original sender. SMTP response logs omit addresses and message content. For a truncation warning, compare LIST, compact letter, TOP and RETR events. Long messages can still trigger the player's preview limit.
+**Known limitation.** Issue 02 can still show “letter truncated” even when the visible message is short. Use webmail to check the full text. The journal records LIST, TOP, RETR and compact letter events without message content.
+
+The gateway decodes quoted-printable and base64 plain text. It prefers the inline plain-text part of multipart mail and passes through HTML-only mail. Converted text uses Latin-1 with question marks for unsupported characters. Full-message retrieval is limited to 256 KiB and previews to 100 lines.
+
+On LIST, the Pi checks up to ten messages between 4,096 bytes and 256 KiB for a shorter plain-text version. It keeps compact copies in memory for that POP3 session only. Longer or incomplete messages retain their original listing size. STAT reports the provider total.
+
+The CD-i stores only 60 characters of the sender and alters angle brackets. The gateway simplifies single From and Reply-To fields to bare mailboxes. Check the recipient on the CD-i before sending. A cached letter may retain the original sender. SMTP response logs omit addresses and message content.
 
 ### Sending email
 
@@ -199,4 +219,8 @@ Restart with `sudo systemctl restart cdi` after edits. Stop automatic answering 
 
 ## Hardware result for Issue 02
 
-The Pi 3 B+ and RD02-D400 on /dev/ttyACM0 established SLIP with the Aberdeen setup. The first logged IPv4 packet went to 194.130.212.34 on TCP port 110. The Pi accepted the POP3 connection and later received HTTP requests, including two for example.org. This confirms local login, SLIP and request routing. The test footage shows the links page at 5 seconds and the original generic HTTP 502 at 12 seconds. A later eclipso test confirmed new mail notification, sender and subject display and opening a message on the CD-i. The encoding fix still needs hardware confirmation. PPP remains unverified. The automated tests use simulated data.
+The Raspberry Pi 3 B+ and RD02-D400 on `/dev/ttyACM0` established SLIP using the Aberdeen profile. The first logged IPv4 packet went to the original mail server at `194.130.212.34:110`.
+
+With eclipso, the player reported new mail, displayed sender and subject, opened messages and stopped showing literal quoted-printable line markers after decoding. Composing, replying and deleting a message on the server worked on hardware. The “letter truncated” warning persists. PPP remains unverified.
+
+Run `python3 -m unittest -v` from the `pi` directory for offline tests. These use simulated mailboxes and do not send or delete real mail.

@@ -7,24 +7,47 @@ import mail
 
 
 class MailSessionTests(unittest.TestCase):
-    def test_mail(self):
-        cfg = {
+    def setUp(self):
+        self.cfg = {
             'local': {'user': '12345', 'password': 'local'},
             'mail': {'host': 'pop.example.org', 'user': 'remote', 'password': 'secret'},
         }
+
+    def test_pop3_session(self):
         with patch('mail.poplib.POP3_SSL') as tls:
-            m = tls.return_value
-            m.stat.return_value = (1,35)
-            m.list.return_value = b'+OK 1 35'
-            m.top.return_value = m.retr.return_value = (b'+OK',[b'.dot'],6)
+            remote = tls.return_value
+            remote.stat.return_value = (1, 35)
+            remote.list.return_value = b'+OK 1 35'
+            remote.top.return_value = remote.retr.return_value = (b'+OK', [b'.dot'], 6)
             output = io.BytesIO()
-            mail.pop_session(io.BytesIO(b'USER cdo12345\r\nPASS local\r\nSTAT\r\nTOP 1 60\r\nRETR 1\r\nDELE 1\r\nQUIT\r\n'),output.write, cfg)
-            m.pass_.assert_called_once_with('secret')
-            m.dele.assert_called_once_with(1)
-            m.quit.assert_called_once_with()
-            self.assertEqual(output.getvalue().count(b'..dot\r\n'),2)
+            commands = (b'USER cdo12345\r\nPASS local\r\nSTAT\r\nTOP 1 60\r\n'
+                        b'RETR 1\r\nDELE 1\r\nQUIT\r\n')
+            mail.pop_session(io.BytesIO(commands), output.write, self.cfg)
+            self.assertEqual(tls.call_args.args, ('pop.example.org', 995))
+            self.assertTrue(tls.call_args.kwargs['context'].check_hostname)
+            remote.pass_.assert_called_once_with('secret')
+            remote.dele.assert_called_once_with(1)
+            remote.quit.assert_called_once_with()
+            self.assertEqual(output.getvalue().count(b'..dot\r\n'), 2)
             self.assertNotIn(b'-ERR', output.getvalue())
-            self.assertNotIn(b'secret',output.getvalue())
+            self.assertNotIn(b'secret', output.getvalue())
+
+    def test_invalid_local_login_never_contacts_provider(self):
+        with patch('mail.poplib.POP3_SSL') as tls:
+            output = io.BytesIO()
+            commands = b'USER cdo12345\r\nPASS wrong\r\nDELE 1\r\nQUIT\r\n'
+            mail.pop_session(io.BytesIO(commands), output.write, self.cfg)
+            tls.assert_not_called()
+            self.assertIn(b'-ERR', output.getvalue())
+
+    def test_empty_mailbox_no_provider(self):
+        self.cfg['mail']['host'] = ''
+        with patch('mail.poplib.POP3_SSL') as tls:
+            output = io.BytesIO()
+            commands = b'USER cdo12345\r\nPASS local\r\nSTAT\r\nLIST\r\nDELE 1\r\nQUIT\r\n'
+            mail.pop_session(io.BytesIO(commands), output.write, self.cfg)
+            tls.assert_not_called()
+            self.assertIn(b'+OK 0 0\r\n+OK 0 messages\r\n.\r\n-ERR', output.getvalue())
 
 
 class ServerDeletionTests(unittest.TestCase):

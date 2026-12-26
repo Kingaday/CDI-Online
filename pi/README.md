@@ -141,7 +141,28 @@ From the installed folder run `sudo -u cdi python3 /opt/cdi/gateway.py /etc/cdi.
 
 ## 4. Enable real mail and web access
 
-For POP3 use a dedicated small mailbox with POP enabled. First check whether the provider removes or archives retrieved messages automatically. Edit /etc/cdi.toml on the Pi. Under [mail] set host to the provider's DNS name, user to its account name and password to a provider-approved app password. Keep those credentials off the CD-i. The Pi uses verified implicit TLS on 995 with USER/PASS. OAuth-only accounts require an additional adapter. If the player's local mail username differs, set local_user and local_password to the CD-i values. DELE is blocked. The proxy decodes quoted-printable and base64 plain text for TOP and RETR. It prefers the inline plain-text part of multipart mail. HTML-only mail passes through unchanged. Characters outside Latin-1 become question marks in converted messages. It caps full-message retrieval at 256 KiB and TOP at 100 lines. A large mailbox or complex MIME can exceed the player's capabilities. On LIST, the Pi can request TOP previews for up to eight messages over 4096 bytes and within the retrieval limit. It keeps compact plain-text copies in memory for that POP3 session only. Longer or incomplete messages retain their original listing size. STAT reports the provider total.
+For POP3 use a dedicated small mailbox with POP enabled. First check whether the provider removes or archives retrieved messages automatically. Edit /etc/cdi.toml on the Pi. Under [mail] set host to the provider's DNS name, user to its account name and password to a provider-approved app password. Keep those credentials off the CD-i. The Pi uses verified implicit TLS on 995 with USER/PASS. OAuth-only accounts require an additional adapter. If the player's local mail username differs, set local_user and local_password to the CD-i values. Remote deletion is blocked. See the optional local Bin below. The proxy decodes quoted-printable and base64 plain text for TOP and RETR. It prefers the inline plain-text part of multipart mail. HTML-only mail passes through unchanged. Characters outside Latin-1 become question marks in converted messages. It caps full-message retrieval at 256 KiB and player previews at 100 lines. A large mailbox or complex MIME can exceed the player's capabilities. On LIST, the Pi can request TOP previews for up to ten messages of at least 4096 bytes and within the retrieval limit. It keeps compact plain-text copies in memory for that POP3 session only. Longer or incomplete messages retain their original listing size. STAT reports visible messages with their original sizes.
+
+### Optional local Bin
+
+The CD-i can hide messages on the Pi without deleting anything from your provider. This requires stable unique IDs (POP3 UIDL). Between calls create a private directory on the Pi and edit the existing configuration.
+
+```sh
+sudo install -d -o cdi -g cdi -m 700 /var/lib/cdi
+sudoedit /etc/cdi.toml
+```
+
+Add the following line inside the existing `[mail]` section, then restart the service.
+
+```toml
+bin_file = "/var/lib/cdi/bin.sqlite"
+```
+
+The Pi stores the account name, host and hidden message IDs locally. It does not store message bodies or passwords in this database. Bin a disposable message and sync. Look for `POP3 DELE staged locally` and `POP3 local Bin hidden` after QUIT. RSET or a lost connection before QUIT cancels pending changes. With no UIDL support the gateway refuses to hide messages. Comment out bin_file and restart to show all messages again. Reusing the same database restores the hidden list.
+
+### Message display and replies
+
+The CD-i stores only 60 characters of the sender and alters angle brackets. The gateway simplifies single From and Reply-To fields to bare mailboxes. Check the recipient on the CD-i before sending. A cached letter may retain the original sender. SMTP response logs omit addresses and message content. For a truncation warning, compare LIST, compact letter, TOP and RETR events. Long messages can still trigger the player's preview limit.
 
 ### Sending email
 

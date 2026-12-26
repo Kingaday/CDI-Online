@@ -84,7 +84,7 @@ The gateway source is under `pi/` in the repository. The ZIP contains the conten
 |---|---|---|
 | `cdi.service` | `/etc/systemd/system/cdi.service` | Active SLIP service, privileges, startup, cleanup and retry. |
 | `network` | `/opt/cdi/network` | Shell script for the virtual interface, addresses, NAT and firewall. Tracks the active mode in `/run/cdi-gateway.active`. |
-| `mail.py` | `/opt/cdi/mail.py` | POP3 authentication, TLS connection, listing, previews, retrieval and MIME conversion. Blocks message deletion. Also handles outbound SMTP, sender replacement and TLS login. |
+| `mail.py` | `/opt/cdi/mail.py` | POP3 authentication, TLS connection, listing, previews, retrieval and MIME conversion. Optional local Bin uses UIDL and SQLite. Provider deletion remains blocked. Also handles outbound SMTP, sender replacement and TLS login. |
 | `news.py` | `/opt/cdi/news.py` | Group picker, NNTP bridge and live reader check. |
 | `gateway.py` | `/opt/cdi/gateway.py` | Main process, DNS, HTTP, FrogFind, upstream fetches and browser tests. |
 | `dial.py` | `/opt/cdi/dial.py` | Serial modem control, prompts, local authentication, SLIP framing, TUN exchange and timestamped events. |

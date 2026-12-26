@@ -22,6 +22,8 @@ password = ""
 # Optional SMTP over TLS (465). Uses the same user and password as POP3.
 # For eclipso set smtp_host = "mail.eclipso.de". Empty disables sending.
 smtp_host = ""
+# Optional local Bin. Create /var/lib/cdi owned by cdi before enabling.
+# bin_file = "/var/lib/cdi/bin.sqlite"
 # Override if the POP3 client uses different local credentials
 # local_user = "cdo12345"
 # local_password = "..."

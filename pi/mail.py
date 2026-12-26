@@ -1,4 +1,5 @@
 """POP3 and SMTP bridge for CD-Online. The gateway supplies the installed configuration."""
+from contextlib import closing
 from email import policy
 from email.errors import MessageError
 from email.message import EmailMessage
@@ -11,6 +12,7 @@ import quopri
 import re
 import smtplib
 import socketserver
+import sqlite3
 import ssl
 
 import dial
@@ -74,7 +76,7 @@ def mail_for_player(lines, preview=None):
     except (ValueError, LookupError, RecursionError, MessageError):
         return lines
 
-    # Keep the original sender, subject and folded headers byte-for-byte.
+    # Preserve non-MIME headers until the CD-i address formatting step.
     result = []
     skip = False
     for row in lines[:split]:
@@ -93,12 +95,69 @@ def mail_for_player(lines, preview=None):
     return result
 
 
+def single_address(raw):
+    """Unwrap one mailbox only. Reject address lists and ambiguous names."""
+    if any(c in raw for c in b'\r\n\x00') or len(raw) > 998:
+        return None
+    try:
+        field = BytesParser(policy=policy.default).parsebytes(b'To: ' + raw + b'\r\n\r\n')['To']
+        if field.defects or len(field.addresses) != 1 or field.groups[0].display_name:
+            return None
+        address = field.addresses[0].addr_spec
+        if mailbox_address(address):
+            return address.encode('ascii')
+    except (ValueError, IndexError, MessageError, RecursionError):
+        return None
+
+
+def player_headers(lines):
+    """Issue 02 copies 60 sender characters and replaces < with (."""
+    if b'' not in lines:
+        return lines
+    split = lines.index(b'')
+    headers = []
+    for row in lines[:split]:
+        if headers and row.startswith((b' ', b'\t')):
+            headers[-1].append(row)
+        else:
+            headers.append([row])
+    fields = {}
+    for rows in headers:
+        key, _, value = b' '.join(rows).partition(b':')
+        if key.lower() in (b'from', b'reply-to'):
+            fields.setdefault(key.lower(), []).append(value.strip())
+    for rows in headers:
+        key = rows[0].partition(b':')[0].lower()
+        if key in fields and len(fields[key]) == 1:
+            address = single_address(fields[key][0])
+            if address:
+                rows[:] = [(b'From: ' if key == b'from' else b'Reply-To: ') + address]
+    return [row for rows in headers for row in rows] + lines[split:]
+
+
 # Issue 02 selects TOP n 60 instead of RETR when LIST reports >4096.
 PLAYER_MAIL_LIMIT = 4096
 
 
 def mail_size(lines):
     return sum(len(row) + 2 for row in lines)
+
+
+def compact_headers(rendered):
+    split = rendered.index(b'')
+    # Modern transit and signature headers alone can exceed the player limit.
+    compact = []
+    keep = False
+    for row in rendered[:split]:
+        if not row.startswith((b' ', b'\t')):
+            keep = row.partition(b':')[0].lower() in (
+                b'from', b'to', b'cc', b'reply-to', b'date', b'subject', b'message-id',
+                b'in-reply-to', b'references', b'mime-version', b'content-type',
+                b'content-transfer-encoding')
+        if keep:
+            compact.append(row)
+    compact.extend(rendered[split:])
+    return player_headers(compact)
 
 
 def short_letter(remote, n, original_size):
@@ -109,37 +168,100 @@ def short_letter(remote, n, original_size):
         if size > LIMIT or b'' not in lines:
             return
         if size != original_size:
-            # A partial TOP may contain a complete first alternative followed
-            # by HTML. Require its next MIME boundary before trusting the text.
+            # Nested alternatives and long MIME preambles can put the end
+            # of the plain part beyond the initial preview.
             msg = BytesParser(policy=policy.default).parsebytes(b'\r\n'.join(lines))
-            if msg.get_content_type() != 'multipart/alternative' or not msg.is_multipart():
-                return
             parts = msg.get_payload()
-            if (len(parts) < 2 or parts[0].get_content_type() != 'text/plain'
-                    or msg.get_body(preferencelist=('plain',)) is not parts[0]):
-                return
+            complete = (msg.get_content_type() == 'multipart/alternative'
+                        and msg.is_multipart() and len(parts) >= 2
+                        and parts[0].get_content_type() == 'text/plain'
+                        and msg.get_body(preferencelist=('plain',)) is parts[0])
+            if not complete:
+                if lines.index(b'') + 101 > len(lines):
+                    dial.event('POP3 preview size differs from LIST', size, original_size)
+                    return
+                lines = remote.top(n, original_size)[1]
+                if mail_size(lines) != original_size or b'' not in lines:
+                    return
         rendered = mail_for_player(lines)
-        split = rendered.index(b'')
         if rendered is lines:
             msg = BytesParser(policy=policy.default).parsebytes(b'\r\n'.join(lines))
             if msg.get_content_type() != 'text/plain':
                 return
-        # Modern transit and signature headers alone can exceed the player limit.
-        compact = []
-        keep = False
-        for row in rendered[:split]:
-            if not row.startswith((b' ', b'\t')):
-                keep = row.partition(b':')[0].lower() in (
-                    b'from', b'to', b'cc', b'reply-to', b'date', b'subject', b'message-id',
-                    b'in-reply-to', b'references', b'mime-version', b'content-type',
-                    b'content-transfer-encoding')
-            if keep:
-                compact.append(row)
-        compact.extend(rendered[split:])
-        if mail_size(compact) <= PLAYER_MAIL_LIMIT:
+        compact = compact_headers(rendered)
+        if mail_size(compact) < PLAYER_MAIL_LIMIT:
             return compact
     except (poplib.error_proto, ValueError, LookupError, RecursionError, MessageError):
         return
+
+
+class LocalBin:
+    """Map player numbers to provider numbers. Never send DELE upstream."""
+
+    def __init__(self, remote, settings):
+        self.remote = remote
+        self.path = settings['bin_file']
+        self.account = (settings['host'], settings['user'])
+        self.pending = set()
+        # POP3 numbers can change across sessions. Store only provider UIDLs.
+        uids = {}
+        try:
+            for row in remote.uidl()[1]:
+                number, uid = row.split()
+                uids[int(number)] = uid
+        except poplib.error_proto:
+            dial.event('POP3 local Bin unavailable: provider lacks UIDL')
+        with closing(sqlite3.connect(self.path)) as db:
+            db.execute('CREATE TABLE IF NOT EXISTS hidden '
+                       '(host TEXT, account TEXT, uid BLOB, PRIMARY KEY(host,account,uid))')
+            hidden = {row[0] for row in db.execute(
+                'SELECT uid FROM hidden WHERE host=? AND account=?', self.account)}
+        sizes = dict(tuple(map(int, row.split()[:2])) for row in remote.list()[1])
+        if not uids and hidden and sizes:
+            raise ValueError('Cannot safely map hidden messages')
+        if uids and (uids.keys() != sizes.keys() or len(set(uids.values())) != len(uids)):
+            raise ValueError('Inconsistent UIDL listing')
+        self.rows = {}
+        for number, size in sorted(sizes.items()):
+            uid = uids.get(number)
+            if uid not in hidden:
+                self.rows[len(self.rows) + 1] = (number, size, uid)
+        dial.event('POP3 local Bin visible', len(self.rows))
+
+    def visible(self, n):
+        return n in self.rows and n not in self.pending
+
+    def stat(self):
+        return (len(self.rows) - len(self.pending),
+                sum(row[1] for n, row in self.rows.items() if self.visible(n)))
+
+    def list(self, n=None):
+        if n is not None:
+            return b'+OK %d %d' % (n, self.rows[n][1])
+        return (b'+OK', [b'%d %d' % (key, row[1]) for key, row in self.rows.items()
+                         if self.visible(key)], 0)
+
+    def top(self, n, count):
+        return self.remote.top(self.rows[n][0], count)
+
+    def retr(self, n):
+        return self.remote.retr(self.rows[n][0])
+
+    def mark(self, n):
+        if not self.visible(n) or self.rows[n][2] is None:
+            return False
+        self.pending.add(n)
+        return True
+
+    def commit(self):
+        if self.pending:
+            with closing(sqlite3.connect(self.path)) as db, db:
+                db.executemany('INSERT OR IGNORE INTO hidden VALUES (?,?,?)',
+                               [(*self.account, self.rows[n][2]) for n in self.pending])
+            dial.event('POP3 local Bin hidden', len(self.pending))
+
+    def close(self):
+        self.remote.close()
 
 
 def pop_session(stream, write, cfg):
@@ -150,7 +272,7 @@ def pop_session(stream, write, cfg):
     checked = set()
 
     def listed_size(n, size):
-        if (PLAYER_MAIL_LIMIT < size <= LIMIT and n not in checked and len(checked) < 8):
+        if PLAYER_MAIL_LIMIT <= size <= LIMIT and n not in checked and len(checked) < 10:
             checked.add(n)
             letter = short_letter(remote, n, size)
             if letter is not None:
@@ -169,6 +291,8 @@ def pop_session(stream, write, cfg):
             cmd, _, arg = raw.rstrip(b'\r\n').partition(b' ')
             cmd = cmd.upper()
             if cmd == b'QUIT':
+                if isinstance(remote, LocalBin):
+                    remote.commit()
                 send(b'+OK bye')
                 return
             if not ready:
@@ -177,6 +301,9 @@ def pop_session(stream, write, cfg):
                     send(b'+OK')
                 elif cmd == b'PASS' and user:
                     remote = mailbox(cfg, user, arg)
+                    settings = cfg.get('mail', {})
+                    if remote and settings.get('bin_file'):
+                        remote = LocalBin(remote, settings)
                     ready = True
                     send(b'+OK')
                 else:
@@ -187,6 +314,7 @@ def pop_session(stream, write, cfg):
                 send(b'+OK %d %d' % (count,total))
             elif cmd == b'LIST' and not arg:
                 lines = remote.list()[1] if remote else []
+                dial.event('POP3 LIST messages', len(lines))
                 send(b'+OK %d messages' % len(lines))
                 for item in lines:
                     n, size = map(int, item.split()[:2])
@@ -198,7 +326,7 @@ def pop_session(stream, write, cfg):
                     send(b'-ERR arguments')
                     continue
                 n = int(args[0])
-                if not n:
+                if not n or (isinstance(remote, LocalBin) and not remote.visible(n)):
                     send(b'-ERR number')
                     continue
                 original = int(remote.list(n).split()[2]) if n not in letters else 0
@@ -227,17 +355,31 @@ def pop_session(stream, write, cfg):
                 if size > LIMIT:
                     send(b'-ERR message too large')
                     continue
+                if n not in letters and b'' in lines:
+                    lines = compact_headers(lines)
                 markers = sum(b'=0A=' in row.upper() for row in lines)
                 dial.event('POP3', cmd.decode('ascii'), size, 'bytes, encoded line markers:', markers)
                 send(b'+OK %d octets' % size)
                 for s in lines:
                     send(b'.'+s if s.startswith(b'.') else s)
                 send(b'.')
+            elif cmd == b'DELE':
+                if not isinstance(remote, LocalBin):
+                    dial.event('POP3 DELE blocked: local Bin disabled')
+                    send(b'-ERR read only')
+                elif arg.isdigit() and remote.mark(int(arg)):
+                    dial.event('POP3 DELE staged locally')
+                    send(b'+OK')
+                else:
+                    dial.event('POP3 DELE invalid number or UIDL unavailable')
+                    send(b'-ERR unavailable')
             elif cmd in (b'NOOP', b'RSET'):
+                if cmd == b'RSET' and isinstance(remote, LocalBin):
+                    remote.pending.clear()
                 send(b'+OK')
             else:
                 send(b'-ERR read only or unavailable')
-    except (OSError, ValueError, poplib.error_proto) as err:
+    except (OSError, ValueError, poplib.error_proto, sqlite3.Error) as err:
         dial.event('Mailbox error', type(err).__name__)
         send(b'-ERR mailbox unavailable')
     finally:
@@ -360,6 +502,7 @@ def submit(cfg, recipient, data):
 
 def smtp_session(stream, write, cfg):
     def reply(status):
+        dial.event('SMTP player response', status.decode('ascii'))
         write(status + b'\r\n')
 
     if not smtp_configured(cfg):
@@ -396,8 +539,9 @@ def smtp_session(stream, write, cfg):
                 started = True
                 reply(b'250 Sender OK')
         elif command == b'RCPT' and started:
-            match = re.fullmatch(rb'TO:\s*<([^<>]+)>', arg, re.I)
-            address = match[1].decode('ascii', 'replace') if match else ''
+            match = re.fullmatch(rb'TO:[ \t]*<(.+)>', arg, re.I)
+            raw_address = single_address(match[1].strip()) if match else None
+            address = raw_address.decode('ascii') if raw_address else None
             if recipient:
                 reply(b'552 Only one recipient supported')
             elif not mailbox_address(address):

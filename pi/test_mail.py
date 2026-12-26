@@ -1,5 +1,6 @@
 """SMTP and POP3 sessions and CD-i message rendering, using simulated mailboxes."""
 import io
+import tempfile
 import unittest
 from unittest.mock import Mock, patch
 
@@ -24,6 +25,46 @@ class MailSessionTests(unittest.TestCase):
             self.assertEqual(output.getvalue().count(b'..dot\r\n'),2)
             self.assertIn(b'-ERR read only', output.getvalue())
             self.assertNotIn(b'secret',output.getvalue())
+
+
+class LocalBinTests(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.cfg = {'mail': {'host': 'pop.example.org', 'user': 'test',
+                             'bin_file': folder.name + '/bin.sqlite'}}
+        self.remote = Mock()
+        self.remote.uidl.return_value = (b'+OK', [b'1 first', b'2 second'], 0)
+        self.remote.list.return_value = (b'+OK', [b'1 100', b'2 200'], 0)
+        self.remote.retr.return_value = (b'+OK', [b'Subject: second', b'', b'Hi'], 0)
+
+    def exchange(self, commands):
+        output = io.BytesIO()
+        with patch('mail.mailbox', return_value=self.remote):
+            mail.pop_session(io.BytesIO(b'USER u\r\nPASS p\r\n' + commands), output.write, self.cfg)
+        self.remote.dele.assert_not_called()
+        self.remote.quit.assert_not_called()
+        return output.getvalue()
+
+    def test_persistence_mapping_and_account_isolation(self):
+        first = self.exchange(b'DELE 1\r\nDELE 1\r\nSTAT\r\nQUIT\r\n')
+        self.assertIn(b'-ERR unavailable\r\n+OK 1 200', first)
+        second = self.exchange(b'LIST\r\nRETR 1\r\nQUIT\r\n')
+        self.assertIn(b'1 200\r\n.\r\n', second)
+        self.remote.retr.assert_called_once_with(2)
+        self.remote.uidl.return_value = (b'+OK', [b'1 second', b'2 first'], 0)
+        self.assertIn(b'+OK 1 100', self.exchange(b'STAT\r\nQUIT\r\n'))
+        self.cfg['mail']['user'] = 'another'
+        self.assertIn(b'+OK 2 300', self.exchange(b'STAT\r\nQUIT\r\n'))
+
+    def test_reset_and_disconnect(self):
+        self.exchange(b'DELE 1\r\n')
+        self.exchange(b'DELE 2\r\nRSET\r\nQUIT\r\n')
+        self.assertIn(b'+OK 2 300', self.exchange(b'STAT\r\nQUIT\r\n'))
+
+    def test_uidl_unsupported(self):
+        self.remote.uidl.side_effect = mail.poplib.error_proto('unsupported')
+        self.assertIn(b'-ERR unavailable', self.exchange(b'DELE 1\r\nQUIT\r\n'))
 
 
 class MailRenderingTests(unittest.TestCase):
@@ -114,6 +155,23 @@ class MailRenderingTests(unittest.TestCase):
         rows += [b'y' * 800] * 6
         self.assertIsNone(mail.short_letter(remote, 1, mail.mail_size(rows)))
 
+    def test_compact_folded_reply_address(self):
+        rows = [b'From: "A very long name"', b' <sender@example.org>',
+                b'Reply-To: Jane <reply@example.org>', b'Subject: Hello', b'', b'Test']
+        self.assertEqual(mail.compact_headers(rows), [
+            b'From: sender@example.org', b'Reply-To: reply@example.org',
+            b'Subject: Hello', b'', b'Test'])
+
+    def test_long_preamble(self):
+        headers = [b'Content-Type: multipart/mixed; boundary=b', b'']
+        rows = headers + [b'x'*50] * 100
+        full = rows + [b'--b', b'Content-Type: text/plain', b'', b'Hi', b'--b--']
+        remote = Mock()
+        remote.top.side_effect = [(b'+OK', rows, 0), (b'+OK', full, 0)]
+        result = mail.short_letter(remote, 1, mail.mail_size(full))
+        self.assertEqual(result[-1], b'Hi')
+        self.assertLess(mail.mail_size(result), 4096)
+
     def test_base64_body(self):
         rows = [b'Content-Transfer-Encoding: base64', b'', b'SGVsbG8K']
         self.assertEqual(mail.mail_for_player(rows)[-1], b'Hello')
@@ -159,6 +217,17 @@ class SendingTests(unittest.TestCase):
         self.assertEqual(msg.get_content().splitlines(), ['Hello', '.dot'])
         self.assertNotIn(b'cd-online.co.uk', msg.as_bytes())
         self.server.close.assert_called_once()
+
+    def test_display_name_in_reply(self):
+        envelope = self.envelope.replace(b'<test+tag@example.net>', b'<Jane <test+tag@example.net>>')
+        result = self.exchange(envelope + self.data)
+        self.assertIn(b'250 Message accepted', result)
+        self.assertEqual(self.server.send_message.call_args.kwargs['to_addrs'], ['test+tag@example.net'])
+
+    def test_ambiguous_reply_refused(self):
+        envelope = self.envelope.replace(b'<test+tag@example.net>', b'<a@test.org,b@test.org>')
+        self.assertIn(b'501 Invalid recipient', self.exchange(envelope + self.data))
+        self.tls.assert_not_called()
 
     def test_check_only(self):
         self.assertEqual(mail.check_smtp(self.cfg), 0)

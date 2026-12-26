@@ -95,3 +95,5 @@ The 68000 comparisons at 0x10C84, 0x10D78 and 0x10E42 test the message size agai
 ## Issue 02 SMTP
 
 The command templates between 0x11D58 and 0x11F3F include HELO, RSET, MAIL FROM, RCPT TO, DATA and QUIT. The player checks for 220, 250, 354 and 221 responses. It emits X-Sender, MIME-Version, Content-Type, To, From, Subject and X-Mailer headers. The gateway replaces the legacy identity, uses the single envelope recipient and sends plain text. This exchange has been simulated locally and still needs hardware confirmation.
+
+At 0xE906 the display path compares the stored size with 4096 and branches past the warning only when strictly smaller. The From parsing paths near 0xD7EC and 0xDA0E copy 60 characters and replace the opening angle bracket with a parenthesis. This makes display-name addresses a possible cause of reply failures. Confirm with a fresh message on the player.

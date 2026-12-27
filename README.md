@@ -10,6 +10,7 @@ Connect a Philips CD-i running CD-Online Issue 02 to the web, email and Usenet t
 
 - [Fresh installation and CD-i settings](pi/README.md#raspberry-pi-3-b-quick-start)
 - [Upgrade an existing gateway and preserve its configuration](pi/README.md#updating-a-working-slip-installation-with-mail-and-news)
+- [RAM RAID private download server and CD-i test](pi/README.md#ram-raid-downloads)
 - [Architecture, network ports and file guide](pi/ARCHITECTURE.md)
 - [Issue 02 reverse engineering and hardware evidence](RESEARCH.md)
 
@@ -41,6 +42,8 @@ FrogFind receives public searches and reader URLs, including query strings. Keep
 ## Hardware results
 
 Issue 02 hardware tests covered Aberdeen SLIP login, the FrogFind homepage and logo, automatic browsing from Goto, and the hybrid link handling. A 158-character link arrived intact and a 159-character link was truncated. The player also read Mixmin articles, posted to `misc.test`, and received, sent, replied to and deleted eclipso mail.
+
+On a CD-i 450, RAM RAID downloaded maze 0100 (the disc’s Practice Arena), both faces and the AI file from the Pi and launched the network game. The arena layout matched the map editor and enemies moved normally. The 450 also completed the custom Victory Lane maze and displayed a power rating of 169 after submitting the result to the Pi. Scores are not saved. See [RAM RAID downloads](pi/README.md#ram-raid-downloads).
 
 The [hardware notes](pi/README.md#hardware-result-for-issue-02) distinguish these checks from offline tests. Issue 02 can still display **letter truncated** on short messages. Check webmail for the complete text.
 

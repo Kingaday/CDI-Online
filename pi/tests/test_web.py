@@ -190,9 +190,10 @@ class FrogFindTest(unittest.TestCase):
             web.Web(client, ('10.77.0.2',1234),srv)
         client.sendall.assert_any_call(web.FROG_START)
 
-    def homepage_request(self, address, path):
+    def homepage_request(self, address, path, game_ready=False, victory=False):
         from types import SimpleNamespace
-        srv = SimpleNamespace(server_address=(gateway.PI, 8080), cfg={'sites':{}},names=self.names,news=self.news,frog=self.store)
+        srv = SimpleNamespace(game_ready=game_ready,server_address=(gateway.PI, 8080), cfg={'sites':{}},names=self.names,news=self.news,frog=self.store)
+        srv.victory = victory
         client = Mock()
         client.makefile.return_value = io.BytesIO(b'GET '+path+b' HTTP/1.0\r\n\r\n')
         client.getsockopt.return_value = b'\0'*4+socket.inet_aton(address)+b'\0'*8
@@ -210,6 +211,61 @@ class FrogFindTest(unittest.TestCase):
                 self.assertNotIn(b'Philips CD-i search', reply)
                 self.assertIn(b'http://10.77.0.1/frog.gif',reply)
                 self.assertIn(b'name="q"',reply)
+
+    def test_ramraid_launch_page(self):
+        self.assertEqual(self.names.resolve('www.cd-online.co.uk'), gateway.PI)
+        with patch('web.fetch') as upstream:
+            for addr in (gateway.PI, web.OLD):
+                for path in (b'/maze/homepage', b'/maze/homepage.html', b'/RAM.HTM', b'/MAZE/HOMEPAGE.HTML?test=1'):
+                    reply = self.homepage_request(addr, path)
+                    headers, body = reply.split(b'\r\n\r\n', 1)
+                    self.assertTrue(headers.startswith(b'HTTP/1.0 200 '))
+                    self.assertIn(b'Content-Length: %d' % len(body), headers)
+                    self.assertIn(b'Content-Type: text/html', headers)
+                    links = re.findall(rb'href="file:/cgi-bin/script1\?([a-z0-9]{48})"', body)
+                    self.assertEqual([arg[2:6] for arg in links], [b'0000', b'0002'])
+                    self.assertIn(b'http://10.77.0.1/maze/launch.htm', body)
+                    self.assertNotIn(b'FrogFind', body)
+                error = self.homepage_request(addr, b'/maze/neterr.html')
+                self.assertIn(b'http://10.77.0.1/ram.htm', error)
+            upstream.assert_not_called()
+
+    def test_ramraid_report(self):
+        query = b'03020548aa029274ab029316912312345675'
+        path = b'/cgi-bin/gamend.pl?'
+        with patch('web.fetch') as upstream, patch('sys.stdout', new_callable=io.StringIO) as log:
+            for addr in (gateway.PI, web.OLD):
+                body = self.homepage_request(addr, path + query)
+                self.assertIn(b'Power rating 123', body)
+                self.assertNotIn(query, body)
+                for url in (path + query[:-1], path + query[:-1] + b'0',
+                            path + query.replace(b'9123', b'9124'), b'/cgi-bin/maze/endgame.pl'):
+                    self.assertIn(b'No recognised power rating', self.homepage_request(addr, url))
+            self.assertNotIn(query.decode(), log.getvalue())
+            upstream.assert_not_called()
+
+    def test_ramraid_redial_page(self):
+        with patch('dial.arm_redial') as arm, patch('dial.take_redial') as cancel:
+            self.homepage_request(web.OLD, b'/ram.htm')
+            arm.assert_not_called()
+            launch = self.homepage_request(gateway.PI, b'/maze/launch.htm')
+            arm.assert_called_once_with()
+            self.assertIn(b'Map data unavailable',launch)
+            ready = self.homepage_request(gateway.PI, b'/maze/launch.htm', game_ready=True)
+            self.assertIn(b'Maze 0100 - Practice Arena',ready)
+            victory = self.homepage_request(gateway.PI, b'/maze/launch.htm', True, True)
+            self.assertIn(b'Maze 0100 - Victory Lane', victory)
+            self.assertIn(b'file:/cgi-bin/script1?01010003', victory)
+            self.assertIn(b'file:/cgi-bin/script1?0101000303502050aa029676ab0292240012030012345670', launch)
+            self.assertIn(web.RAMRAID_HOME, self.homepage_request(gateway.PI, b'/maze/cancel.htm'))
+            cancel.assert_called_once_with()
+
+    def test_ramraid_path_on_external_site(self):
+        with patch('web.fetch', return_value=('text/html', b'External page')) as upstream:
+            reply = self.homepage_request(self.names.resolve('example.org'), b'/maze/homepage.html')
+            upstream.assert_called_once_with('frogfind.com', 'https',
+                                             '/read?a=http%3A%2F%2Fexample.org%2Fmaze%2Fhomepage.html')
+            self.assertIn(b'External page', reply)
 
     def test_news_picker(self):
         for addr in [gateway.PI, web.OLD]:

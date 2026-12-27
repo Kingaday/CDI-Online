@@ -121,3 +121,302 @@ The From parsing paths near 0xD7EC and 0xDA0E copy 60 characters and replace the
 ## Issue 02 deletion
 
 The disc contains DELE commands at 0x12097 and 0x120B3. A hardware test confirmed that using Bin and syncing deleted the message on eclipso. The offline tests also cover cancellation with RSET, disconnection before QUIT and missing provider confirmation.
+
+## RAM RAID on Issue 02
+
+Disc analysis and hardware tests confirmed both practice launches, a network redial and a complete download and launch of maze 0100 on the CD-i 450. The original league page remains unavailable.
+
+### How a challenge works
+
+1. `GAME.HTM` (LBA 6722) links to `http://www.cd-online.co.uk/maze/homepage.html` for registration and online play. The browser associates this host with `194.130.212.34`. The two practice links invoke a local handler, `file:/cgi-bin/script1?`, with 48 characters of launch data.
+2. `cdi_app` contains both disk and network example links near offsets `0x402e9` and `0x40362`. The launcher `game/programs/cdi_maze` reads decimal digits at positions 2–5 (zero-based) and selects local play below 100 or network play from 100 upwards (`0xa3a`). The network argument includes separate player and owner fields. The engine checks five characters at positions 15, 23, 31, 39 and 47 starting around `0x5d86`. Changing just the map number may fail validation. The embedded example requested map 0100 on the CD-i 450.
+3. `game/programs/cdi_game` has its own modem and SLIP routines. In the network path it connects (`0x8cc`), fetches a map (`0x902`), faces (`0x97a`) and optional SBL data (`0x9b6`). SBL routines include navigation and firing, suggesting computer-controlled behaviour. **It disconnects at `0xa26` before calling the main game loop at `0xbaa`.** The disconnect path includes a modem hang-up.
+4. The launcher handles the return value around `0xeee–0x10de`. Practice returns to `file:///game.htm`. Network outcomes include `/maze/neterr.html` on error, `/maze/homepage.html` for zero and `/cgi-bin/gamend.pl?` plus encoded result data for a score. Browser text near `0x3a443` prompts the player to go online and report power. The separate `RESULT.HTM` links to `/cgi-bin/maze/endgame.pl`. The report screen alone does not establish which path was requested.
+
+The Issue 02 launcher builds a 36-character query at `0xf22–0x10da`.
+The decimal return value occupies offsets 25–27 (zero-based). The routine
+at `0x11c0` XORs the first 7, 15, 23 and 31 bytes respectively and reduces
+each result modulo ten. The digits appear at offsets 7, 15, 23 and 35.
+The Pi accepted a 36-character report from the CD-i 450 after a Victory Lane win. The browser displayed power rating 169.
+
+`HINTS.HTM` describes attacking higher-ranked subscribers' mazes, fighting RAM's troops, collecting power and finding the owner's token. Combined with the hang-up, this suggests a league where the owner can be offline. The original opponent selection screen and ranking rules remain unknown.
+
+### Game server and packet format
+
+The network example selects **194.130.212.35, UDP port 6666**. The first three octets come from initialized data at `cdi_game` offset `0x46c1b` (A6 + `0x68eb`). Code at `0x5b1c–0x5b48` parses the last octet from launch positions 8–10, here `035`. Other launch links could select other servers. The game attempts ICMP echo during connection. The UDP builder sets both ports to `0x1a0a` at `0x43ba8`.
+
+| Request | Command | Builder offset in cdi_game |
+| --- | --- | --- |
+| Map | `0x81` | `0x43d6a` |
+| SBL | `0x82` | `0x43dac` |
+| Face | `0x83` | `0x43df8` |
+
+The inferred six-byte request header contains a packet ID, command and two two-byte fields (`0x43be2`). Map requests carry a map ID and fragment index, followed by a name. The map receiver reads a count at UDP payload offset 2 and copies 512 bytes from offset 6 (`0x42856`). The map decoder at `0x42982` handles repeated bytes and runs of zeros. The CD-i 450 accepted the Phase 3 reply header, fragment counts and compression for maze 0100. The ten 51,200-byte maps under `game/rtfs` and face and AI samples under `game/assets` are useful for comparison. Their disk representation may differ from the wire format.
+
+### Pi launch and redial experiments
+
+Both practice links worked from the Pi homepage. In the December 27 log,
+the browser hung up at 09:47:04. The game dialled at 09:47:38, connected
+at 09:48:00 and the Pi received a line during login. No complete password
+line arrived in the following 15 seconds. The line contents were not logged.
+
+The game compares tokens only on LF or space (`0x435e0–0x43626`). It expects
+`login:`, `Password:`, `Protocol:` and `address:` (`0x43760–0x438a6`).
+The experimental profile terminates prompts with spaces and sends
+`address: 10.77.0.2` followed by CRLF. The browser profile is unchanged.
+The local confirmation page arms a one-use monotonic timestamp under
+`/run/cdi-ramraid` for 180 seconds so the service restart can carry it over.
+The Pi handles ICMP echo to the game address locally. The serial bridge logs
+the first six UDP payload bytes for the game endpoint before the forwarding
+firewall drops the request.
+
+Two subsequent armed calls failed before login. The interval from the first
+digit to ATA was 8.69 and 8.71 seconds. The answering modem then reported
+`NO CARRIER` after 34.92 and 34.70 seconds respectively. The next experiment
+caps the configured delay at four seconds for armed calls only. A shorter
+delay is a timing test. An earlier call did connect with the original delay.
+
+### First map request on the CD-i 450
+
+On December 27 the 450 with working memory dialled at 10:43:41. The Pi
+applied the four-second game delay, answered at 10:43:46 and acquired carrier
+13.45 seconds later. Login, password, SLIP selection and address assignment
+completed at 10:44:00. Both the player and delay changed, so this test cannot
+isolate the cause of the earlier failures.
+
+The Pi saw ICMP to `194.130.212.35` at 10:44:01, then UDP to port 6666 at
+10:44:04. The first six payload bytes were `00 81 00 64 00 00`. This matches
+packet ID 0, map request 0x81, decimal map 100 and fragment 0. Only the first
+header was logged. Carrier dropped 32.87 seconds later with no game server
+running. The log does not establish a retry count or the reply format.
+
+### Phase 3 download experiment
+
+`pi/ramraid.py` maps request `00 81 00 64 00 00` to a reply beginning
+`00 81 00 31 00 00`, followed by 512 bytes. The response echoes the packet
+ID and command, replaces the resource with a big-endian fragment count
+and echoes the zero-based fragment index. This follows the disc's map
+reply builder at `0x43e0e` and receive loop at `0x42840`. The receiver copies
+a fixed block after checking IP and UDP checksums. Every request stands
+alone so resends do not advance server state.
+
+The temporary buffer at `0x426f2` holds 32 KiB. The decoder at `0x42982`
+consumes count × 512 input bytes. A zero followed by count and value
+repeats the value. One followed by count emits zeros. Other bytes are literal.
+Zero-length runs align the stream without expanding into the next buffer.
+The disc's `level000.map` becomes 49 blocks and decodes to 51,200 bytes.
+
+The two face loops at `0x42b06` and `0x42c06` copy raw fragments. The server
+uses the local play files `chris.fce` and `paulc.fce` in the same buffer order
+as `0x12a6` and `0x12c8`. The example's SBL ID is 001. Its download loop
+at `0x429fa` writes directly into a 32 KiB allocation. Serve only the verified
+`level02.cai` that the local branch loads at `0xa04`, padded to 40 blocks.
+These are local substitutes for the missing server files.
+
+A localhost test replayed all 93 requests over UDP and compared the
+reassembled files with the ISO. This did not test Linux NAT, modem timing
+or acceptance on the physical player. See [Pi test steps](pi/README.md#ram-raid-downloads).
+
+On the CD-i 450 the Pi sent all 49 map fragments and both owner face
+fragments. Carrier dropped about 34 seconds later. The server saw no
+player face or SBL request. The screen showed “Scanning for enemy movement”.
+This does not establish that the client accepted every reply.
+
+The Pi sent fragment 20 three times. The final two sends and fragment 21
+fell within 40 ms. The receive loops copy the next block without matching
+its index, so a delayed reply could shift the download. To test that
+hypothesis the server waits up to 150 ms on a repeat and skips it only
+if another supported request from that peer is queued. A lone retry still
+gets a reply. The next 450 run still stopped at half progress and returned
+to the alert screen. The SLIP trace identified a separate failure.
+
+At 11:07:09 through 11:07:33 the 450 sent six 10-byte UDP payloads starting
+with packet IDs 0x35 through 0x3a, command 0x83, resource 0, index 0.
+All failed standard UDP checksum validation before the player face handler.
+Both preceding 14-byte owner face requests passed.
+
+The sender at 0x43c40 computes the checksum over the UDP length plus 14,
+starting at the 12-byte pseudo-header. The loop at 0x445bc counts whole
+words. For a four-byte name after `cdoab029`, the two extra bytes would
+be `b0` if the transmit buffer still holds the owner suffix. The journal
+does not contain those bytes. The bridge tests this prediction for face
+and SBL requests on the same call and translates only exact matches to
+standard UDP checksums.
+
+### Successful launch on the CD-i 450
+
+On December 27 the Pi sent all 93 fragments exactly once. It skipped two
+queued retries for map fragment 19. The checksum correction matched both
+player face requests and all 40 SBL requests. The final SBL reply went to
+the modem at 11:15:30. Carrier dropped 5.26 seconds later and the tester
+confirmed the game launched. This verifies the correction for this name
+length and the disc's Practice Arena served as online maze 0100. The tester
+compared the arena on the 450 with the editor view of `level000.map` and
+reported an exact visual match. Enemies moved normally in play. Other subscriber name lengths still need hardware tests.
+
+### Victory Lane hardware test
+
+`research/victory.js` uses the editor compiler to build a single enclosed
+lane. The start is (24,32), facing code 1. This sets angle zero at
+`0x77a2`. The movement routine at `0x2c30` uses the second and first
+tables of `miscdata.rtf` for X and Y respectively, giving positive X
+for forward movement at zero. Sixteen type 2013 pickups occupy X 25–40.
+The type 8 face is at (42,32). There are no switches or other enemies.
+The same network launch string selects maze 0100, with PowerInc digits
+20 at positions 35–36 (`0x5c06`). Walking to the end of the lane did not trigger a win.
+
+### Stationary face experiment
+
+The 450 displayed the custom lane and smileys, but the face disappeared
+before the player reached it. Type 8 becomes sprite class 1, subtype 11
+in the game. In `level02.cai`, dispatch at `0x8c` selects `0x218a`.
+The active state checks health at `0x1f52`. While alive, it calls the
+forward routine with step 8 at `0x1fa6–0x1fac`. The game binds that
+callback at `0x1cb4` to `0x414d2`, which adds or subtracts the step
+from the sprite coordinates. Victory Lane changes the immediate byte
+at `0x1fab` to zero in memory after verifying the original asset.
+
+The zero-health path proceeds through states 2 and 3. The write at
+`0x2140` uses callback table slot `0x84`, bound at `0x1d84` to EndGame.
+The game checks this flag at `0x1f06` and enters VictoryCam at `0xbe2`.
+On December 27 the 450 loaded all seven map fragments and the Pi sent
+SBL fragment 40 at 12:11:15. The player confirmed the face stayed still
+and shooting it ended the game. Selecting upload returned to the browser.
+Following the report link at 12:14:23 produced `RAM RAID report /cgi-bin/gamend.pl query length 36 rating found` and HTTP 200.
+The player saw 169 on the report page. The journal omits the rating
+and raw query, and the gateway does not store a league entry.
+
+### Reproduce from the raw ISO
+
+Run from the repository root. Only the disassembly commands need Capstone. Addresses above are hexadecimal module offsets. The symbol tables in `game/debug` are useful for names, but some code addresses differ from the shipped executables.
+
+```sh
+python3 research/ramraid.py
+python3 research/ramraid.py cdi_maze a3a a86
+python3 research/ramraid.py cdi_game 898 bc0
+python3 research/ramraid.py cdi_game 43ba8 43c20
+```
+
+### Inspect and edit the ten disc mazes
+
+Run `python3 research/mazes.py` from the repository root and open the generated
+`ramraid-maps.html` locally. The editor embeds the ten original maps for local export and is
+excluded from Git. It needs no server or Pi changes. Compare 000 with Practice
+Arena and 002 with More Practice, as selected by the links in `GAME.HTM`.
+
+The parser at `cdi_game` offset `0x770a` reads a big-endian word count at
+map offset `0xa100`, then five big-endian words per record. Type 1 sets
+player X, Y and heading. Every map has one start. Maps 006, 007 and 009 have
+no other records in this table. Hovering shows the raw fields.
+
+The editor interprets nonzero bytes in the first two 64 × 64 blocks as vertical
+and horizontal edges respectively. This gives continuous outlines in level 000.
+All recorded coordinates are multiples of 64. Markers use X/64 and Y/64 directly.
+All 481 object coordinates fall clear of wall edges without an extra half-cell
+offset. Victory Lane confirmed the straight layout on hardware. More complex edits remain untested.
+
+#### Object and switch overlays
+
+The object branches at `0x7808–0x7c7a` identify sprites by their allocation
+diagnostics. The game tests the final word against `ParmLod` for many objects.
+The editor shows all placements, including ones filtered out during play.
+
+| Group | Map IDs and sprite names |
+| --- | --- |
+| Enemies and hazards | 9 Bug, 16 Crash, 58 Boy, 3001 Mine, 3002 Girl, 3004 Virus, 3005 Surfer, 3006 Drone |
+| Ammunition | 2007 gun, 2046 missiles, 2048 grenades |
+| Keys | 5 blue, 6 yellow, 13 red |
+| Other | 2012 medikit, 2013 power up, 2023 power down, 8 face sprite |
+
+The next word after the objects counts switch records. Each has seven big-endian
+words (`0x7c84–0x7cc0`). The first five give X, Y, type, number and wall texture
+index. All 30 switch positions match the centres of their corresponding wall
+segments, including multi-segment switches. The editor highlights those segments.
+
+The activation checks at `0x2512–0x2598` and opening routine at `0x2f64` identify
+1 as an ordinary wall control, 26 blue, 27 yellow, 28 red and 52 as requiring at least
+100 power. Type 51 changes the wall texture without checking keys or power.
+Its gameplay role is unconfirmed. Maps 000 and 005 have all three key colours.
+
+#### Create a maze
+
+Choose **New maze** for a perimeter and a player start, or choose **Disc maps**
+to edit an independent copy. Drag with **Draw wall** to add straight runs.
+Select a palette row to place items or doors. Its checkbox controls visibility.
+**Move** drags an object. **Erase** removes the door first and leaves a wall
+that can be removed separately. Use the zoom buttons for precise placement.
+Undo and redo work with Cmd-Z and Shift-Cmd-Z on Mac or Ctrl-Z and Ctrl-Shift-Z.
+
+**Save JSON** downloads a local `*.ramraid.json` project. **Open JSON** reads
+that project back. Keep the downloaded file. The editor has no server or
+automatic storage. It never writes to the disc image.
+
+The `ramraid-1` format stores a name, edge IDs, five-word object records and
+a door list. Each door contains a type, control edges and optionally the two
+edges bounding its passage. Vertical IDs are `64*y+x`. Horizontal IDs add
+4096. Object coordinates retain the game's units. New objects use mask 7
+and the selected facing code. Original switches with multiple edges stay
+grouped. Previous JSON projects still open. If their geometry matches a disc
+level the editor restores its links. Otherwise link any missing passages.
+
+#### Export an Issue 02 map
+
+1. Place an ordinary, coloured or power control on a wall. Select **Link
+   passage**, click that control and drag along one to three wall segments.
+   The editor cuts a gap and creates two side edges. The shaded area extends
+   right of a vertical drag or below a horizontal one. Leave the opposite side
+   clear. **Links** shows which control affects each passage. Type 51 acts on
+   its own wall segments.
+2. Keep the outside frame intact and objects clear of walls. The engine
+   allocates 40 switch nodes and 100 normal sprite nodes at `0x1661c` and
+   `0x1666e`. Leave spare sprites for effects and projectiles.
+3. Choose **Export .map** for a raw 51,200-byte file. Save JSON separately
+   to edit again. The editor does not patch the ISO or install maps on the Pi.
+
+The initialization code at `cdi_game` offsets `0x6f00–0x6f56` assigns the
+following pointers. The format is fixed size with no extra file header.
+
+| Offset | Bytes | Engine field and representation |
+| --- | ---: | --- |
+| `0000` | 4096 | xGrid, vertical edges indexed by 64*y+x |
+| `1000` | 4096 | yGrid, horizontal edges in the same order |
+| `2000` | 256 | Textures, indexed by nonzero edge bytes |
+| `2100` | 4096 | SectorGrid, one sector ID per cell |
+| `3100` | 8192 | RejectMap, 256 rows of 256 visibility bits, high bit first |
+| `5100` | 16384 | MoveGrid, 256 × 256 two-bit collision samples, high pair first |
+| `9100` | 4096 | NavGrid, switch numbers at conditional cells and optional AI hints |
+| `a100` | variable | Object count, 10-byte objects, switch count, 14-byte switches |
+| After switches | to `c800` | Common eight bytes `07 00 49 4e 47 53 00 00` and varying trailing data |
+
+`CheckMove` at `0x16bce` uses 16-unit samples. Zero is free, 1 and 3
+block, and 2 consults NavGrid and the switch state. The original upper and
+lower nibbles of some NavGrid cells are also read by AI at `0x4158c`.
+`CheckVisible` at `0x16c7e` and the AI at `0x412be` look up pairs of sectors.
+
+The final two switch words reference **texture slots** for the two passage
+sides. All 23 non-51 controls use this pattern. The control can be far from
+its passage. Activation changes both side textures to 2. Type 51 uses zero
+for both words and changes the control surface instead. The editor uses
+texture values 58, 70, 72, 68 and 76 for controls 1, 26, 27, 28 and 52.
+
+**Original geometry.** The compiler retains the source grids and texture
+table when edges, controls and links match an original map. It writes the
+object and switch tables and retains the original suffix as space allows.
+A byte-identical round trip tests this preservation path.
+
+**Rebuilt geometry.** The compiler uses a standard wall material (34), unique
+switch slots, solid perimeter, computed collision and switch navigation.
+It partitions the grid into open rectangles, falling back to coarse sectors
+if the one-byte limit is exceeded. Visibility is estimated using rays between
+perimeter cell centres. New layouts omit optional AI steering hints and use
+zero padding after the common marker. These are engineering choices. Original
+visibility generation, AI behaviour, padding semantics and actual CD-i loading
+remain unverified. No network compression is applied.
+
+Run `python3 -m unittest research.test_native` from the repository root with
+the Issue 02 ISO and Node.js 18+ available. Tests compare all ten unedited
+exports with their source bytes and independently force a rebuild, comparing
+collision samples at x and y 5 through 250 inclusive. They also verify
+conditional switch numbers, object edits, a custom passage, invalid input and
+Python decoding of a generated binary. The outer collision band varies on
+the disc and is deliberately excluded from the interior comparison.

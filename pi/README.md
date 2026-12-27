@@ -39,7 +39,7 @@ sudo cp -a /opt/cdi /etc/cdi.toml "$backup/" &&
 echo "Backup saved in $backup" &&
 sudo systemctl stop cdi.service &&
 sudo install -m 755 network /opt/cdi/ &&
-sudo install -m 644 web.py mail.py news.py dial.py tone.py preflight.py gateway.py /opt/cdi/ &&
+sudo install -m 644 web.py ramraid.py mail.py news.py dial.py tone.py preflight.py gateway.py /opt/cdi/ &&
 sudo cmp /etc/cdi.toml "$backup/cdi.toml" &&
 sudo -u cdi /usr/bin/python3 /opt/cdi/preflight.py &&
 sudo systemctl start cdi.service
@@ -117,7 +117,7 @@ Use a dedicated Pi with no conflicting 10.77.0.1 or 10.77.0.2 address, cdi0 inte
 sudo adduser --system --group --no-create-home cdi
 sudo adduser cdi dialout
 sudo install -d -m 755 /opt/cdi
-sudo install -m 644 gateway.py web.py mail.py news.py dial.py tone.py preflight.py /opt/cdi/
+sudo install -m 644 gateway.py web.py ramraid.py mail.py news.py dial.py tone.py preflight.py /opt/cdi/
 sudo install -m 755 network /opt/cdi/
 sudo install -m 644 cdi.service /etc/systemd/system/
 sudo test -e /etc/cdi.toml || sudo install -o root -g cdi -m 640 example.toml /etc/cdi.toml
@@ -178,6 +178,105 @@ Restart `cdi.service` between calls. Open `http://10.77.0.1/news.htm` and choose
 Sending makes the subject, message and configured address public. Mixmin may add identifying headers. The gateway replaces the CD-i From field, preserves reply References and accepts one selected group per message. Use plain ASCII text. The default maximum incoming article size is 128 KiB with lines up to 998 characters before dot stuffing. Omit lines containing only a period if the player does not escape them.
 
 The Pi collects the message locally, then opens a new verified TLS connection. `NNTP POST 340 awaiting article` means the gateway is ready for the CD-i. `NNTP POST result 240` means Mixmin accepted the article. Propagation and moderation can delay visibility. If the journal reports an unknown outcome, check the group before sending again. The gateway never automatically resubmits an article. For reading, it can reconnect once after a lost connection before receiving a status reply and reselect the group when needed. The standalone `python3 news.py example.toml` check remains read-only.
+
+## RAM RAID downloads
+
+The optional Phase 3 upgrade maps the disc's Practice Arena to online maze
+0100. Use a working Issue 02 gateway. The source checkout alone contains
+no maps, faces or AI. On the Mac, place the raw Issue 02 ISO in the project
+root and run `python3 -m research.package_ramraid`. The resulting private ZIP
+includes four files from your disc. Keep it out of Git and public releases.
+
+Transfer the ZIP to the Pi using SCP. Between calls, run these commands as
+your regular Pi user. This tests the archive and backs up the old software
+under `/var/backups` before updating. It leaves `/etc/cdi.toml` alone.
+
+```sh
+work=$(mktemp -d) &&
+unzip -q ~/cdi-ramraid-phase3.zip -d "$work" &&
+sh "$work/upgrade-ramraid.sh" &&
+sudo journalctl -n 25 -fu cdi.service
+```
+
+Check for `RAM RAID map 0100 ready 49 fragments` and the dial tone. If the
+assets are absent or fail verification the browser, practice links and
+other gateway services are still available. Run
+`sudo -u cdi python3 /opt/cdi/ramraid.py` to check all four installed files.
+
+### Test on the CD-i
+
+Connect normally, then follow the disc's online RAM RAID link. The original
+`http://www.cd-online.co.uk/maze/homepage.html` and the short Goto address
+`http://10.77.0.1/ram.htm` both open the local launch page. FrogFind remains
+the default login page. No TOML changes are needed.
+
+Look for `RAM RAID homepage /maze/homepage.html` or `RAM RAID homepage /ram.htm`
+in the service journal. Select **Practice Arena** first. Allow about 15 seconds
+for the screen to go black and the game to start. Try **More Practice** on
+another visit. Both links invoke the disc's local handler, so no HTTP request
+is expected for the click itself.
+
+Both practice links have launched on hardware. **Network Game Test** opens
+a local confirmation page. Check for `RAM RAID next call armed for 180 seconds`
+before selecting **Start Network Game** immediately. Use **Cancel test** if
+you change your mind. The hint applies to the next answer attempt, even if it fails. If you see
+the old page, reopen `http://10.77.0.1/ram.htm` in Goto.
+
+The browser hangs up and the game calls back. The normal service restart
+between the calls is expected. In tone mode, look for `RAM RAID answer delay
+4 seconds` before the answer. Only armed calls cap the configured delay at
+four seconds. Install `dial.py` and `tone.py` together because the delay moved
+from the tone listener into the call handler. Look for `RAM RAID redial login`, then
+`RAM RAID address sent`, the first SLIP packet and `RAM RAID UDP request header`.
+Look for `RAM RAID sent map 0100 fragment 1/49` through `49/49`, then two
+fragments per face and 40 SBL fragments. The counts in the journal start
+at one. A repeat means the player requested that fragment again. If the
+first UDP header appears without a sent fragment, check the installed
+assets and nftables rules. The player normally hangs up before gameplay.
+This is a local simulation of the download, with no league or score service.
+The CD-i 450 downloaded all 93 fragments and launched maze 0100.
+The Practice Arena layout matched the editor and enemies moved normally.
+On that call, `corrected Issue 02 UDP checksum` appeared for both player
+face requests and all 40 SBL requests. A hangup shortly after
+`RAM RAID sent SBL 001 fragment 40/40` is expected.
+
+If it stalls, save the journal from the last map fragments
+through carrier loss. `RAM RAID skipped queued retry` marks a duplicate
+with a newer request waiting. For faces and SBL, `RAM RAID SLIP in` shows
+the request before Linux handles it and `RAM RAID SLIP out` shows a reply
+written to the modem. Neither confirms receipt on the player.
+
+### Victory Lane test for maze 0100
+
+Build with `python3 -m research.package_ramraid --victory` on the Mac
+with Node.js 18+ and the Issue 02 ISO. Use the same upgrade steps with
+`cdi-ramraid-victory.zip`. The archive includes an editable
+`victory.ramraid.json` and a verified `ramraid-data/victory.map`.
+The original Practice Arena stays in place. The online slot selects
+Victory Lane when the override is present. To restore the original
+online maze between calls, run the following on the Pi.
+
+```sh
+sudo mv /opt/cdi/ramraid-data/victory.map /opt/cdi/ramraid-data/victory.map.off &&
+sudo systemctl restart cdi.service
+```
+
+Look for **Victory Lane** on the launch page and seven map fragments
+in the journal. The startup line should include `stationary face`.
+For Victory Lane only, the Pi sets the face's forward speed to zero
+in the downloaded SBL 001. Both faces and all 40 SBL fragments still
+download. Collect the smileys, stop short of the face and fire the gun.
+Allow the animation to finish and follow the report link without choosing
+Quit. Select the upload option to return to the browser.
+
+### RAM RAID Report
+
+After a network game, select **here** on the report screen while the Pi
+is ready to answer another call. A zero result can return directly to
+the homepage. For a recognised `/cgi-bin/gamend.pl` query the Pi displays
+the power rating locally. The journal records the route, query length
+and whether a rating was recognised. No league entry or score is saved.
+On the CD-i 450, a Victory Lane win produced a 36-character report and the browser displayed power rating 169.
 
 ## FrogFind search and reader
 

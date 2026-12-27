@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RAM RAID · Maze editor</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#09121c;color:#e5efef;font:14px/1.45 system-ui}
+main{width:min(97%,1320px);margin:18px auto}
+header,nav,footer,.row{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+h1{font-size:23px;margin:0 12px 0 0;letter-spacing:.04em}
+h1 span{font-size:12px;color:#7de3ca;display:block;letter-spacing:.16em}
+button,input,select{font:inherit;color:inherit;background:#182e41;border:1px solid #335168;border-radius:6px;padding:7px 10px;max-width:100%}
+button,select,input[type=checkbox]{cursor:pointer}
+button:hover:enabled{background:#264660}
+button.active,button.active:hover:enabled,#save{color:#08151f;background:#7de3ca;border-color:#7de3ca}
+button:disabled{opacity:.42;cursor:default}
+#name{width:180px;flex:auto}
+nav{margin:14px 0 8px}#hint,small,footer{color:#aac2cd}
+#hint{min-height:24px}#workspace{display:grid;grid-template-columns:minmax(0,1fr) 265px;gap:14px}
+#view,aside{height:clamp(460px,calc(100dvh - 255px),1000px);background:#101f2d;border:1px solid #294457;border-radius:8px;overflow:auto}
+#view{background:#061019;overscroll-behavior:contain}
+canvas{display:block;margin:auto;touch-action:none;cursor:crosshair}
+aside{padding:10px}h2{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:#7de3ca;margin:13px 0 5px}
+.row button{flex:auto;font-size:13px;padding:5px}
+.layer{display:flex;align-items:center;gap:5px;margin:2px 0}
+.layer input{accent-color:#7de3ca}
+.layer button{display:flex;align-items:center;text-align:left;gap:9px;flex:auto;background:transparent;border-color:transparent;padding:3px 6px}
+.layer b{margin-left:auto;font:12px monospace}
+i{font:bold 12px monospace;display:grid;place-items:center;width:18px;height:18px;border-radius:50%;background:var(--c);color:#07141d}
+footer{justify-content:space-between;margin:9px 0;font:13px monospace}
+#notice{color:#ffcb84}#grid{accent-color:#7de3ca}
+@media(max-width:780px){#workspace{grid-template-columns:1fr}#view{height:65dvh}aside{height:auto}#palette{columns:2}#palette>div{break-inside:avoid}button{padding:6px}}
+</style>
+<main>
+<header><h1>RAM RAID<span>MAZE EDITOR</span></h1>
+<select id="source" aria-label="Original level"><option value="">Disc maps…</option></select>
+<button id="new">New maze</button><button id="open">Open JSON</button>
+<input hidden id="file" type="file" accept=".json,application/json">
+<input id="name" aria-label="Maze name" maxlength="64">
+<button id="save">Save JSON</button><button id="export">Export .map</button></header>
+<nav>
+<button data-tool="inspect">Inspect</button><button data-tool="wall">Draw wall</button>
+<button data-tool="move">Move</button><button data-tool="erase">Erase</button>
+<button data-tool="link">Link passage</button><label><input id="links" type="checkbox"> Links</label>
+<button id="undo">Undo</button><button id="redo">Redo</button>
+<button id="minus" aria-label="Zoom out">−</button><button id="fit">Fit</button><button id="plus" aria-label="Zoom in">+</button>
+<label><input id="grid" type="checkbox" checked> Grid</label>
+<label>Facing <select id="direction" aria-label="Facing code for new objects"></select></label>
+</nav>
+<div id="hint"></div>
+<div id="workspace">
+<div id="view"><canvas aria-label="64 by 64 maze drawing surface"></canvas></div>
+<aside><div class="row"><button id="all">Show all</button><button id="none">Walls only</button></div>
+<h2>Placement palette</h2><small>Pick a row to place. Tick to show.</small><div id="palette"></div></aside>
+</div>
+<footer><span id="status"></span><span id="info"></span></footer>
+<div id="notice" role="status"></div>
+<small>Local projects only · Save JSON before closing. Experimental .map export · Shaded strips are controlled passages. Original hardware testing is pending.
+All recorded placements are shown regardless of difficulty. Purple switch behaviour is unknown.</small>
+</main>
+<script>
+const data = /*DATA*/;
+/*EDITOR*/
+</script>
+</html>

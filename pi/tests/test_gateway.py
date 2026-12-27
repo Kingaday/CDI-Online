@@ -1,4 +1,6 @@
 import io
+import tempfile
+from pathlib import Path
 import unittest
 from unittest.mock import patch, Mock
 import socket
@@ -29,9 +31,27 @@ class TestGateway(unittest.TestCase):
         self.assertTrue(d.feed(b'5'))
         port = Mock(baudrate=115200, in_waiting=2)
         port.read.return_value = b'\x105'
-        with patch('tone.time.sleep'):
+        with patch('tone.time.sleep') as sleep:
             tone.listen(port,self.cfg['modem'],Mock())
+        sleep.assert_not_called()
         port.write.assert_any_call(b'AT+FCLASS=0\r')
+
+    def test_ramraid_answer_delay(self):
+        settings = self.cfg['modem']
+        with tempfile.TemporaryDirectory() as tmp, patch.object(dial, 'REDIAL', Path(tmp)/'next'), \
+                patch('tone.listen') as listen, patch('dial.time.sleep') as sleep:
+            # Arm during listen to verify the flag is checked after dialing.
+            listen.side_effect = lambda *_: dial.arm_redial()
+            self.assertTrue(dial.wait_for_call(Mock(), settings))
+            sleep.assert_called_once_with(4)
+            listen.side_effect = None
+            sleep.reset_mock()
+            self.assertFalse(dial.wait_for_call(Mock(), settings))
+            sleep.assert_called_once_with(8)
+            dial.arm_redial()
+            sleep.reset_mock()
+            self.assertTrue(dial.wait_for_call(Mock(), dict(settings, answer_delay=2)))
+            sleep.assert_called_once_with(2)
 
     def test_login(self):
         port = Mock()
@@ -72,6 +92,88 @@ class TestGateway(unittest.TestCase):
         dial.login(port, self.cfg)
         self.assertEqual([x.args[0] for x in port.write.call_args_list],
                          [b'\r\nlogin:', b'\r\nPassword:', b'\r\n10.77.0.2 MTU is 1006\r\n'])
+
+    def test_ramraid_redial(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(dial, 'REDIAL', Path(tmp)/'next'):
+            self.assertFalse(dial.take_redial())
+            dial.arm_redial()
+            self.assertTrue(dial.take_redial())
+            self.assertFalse(dial.take_redial())
+            dial.arm_redial()
+            with patch('dial.time.monotonic',return_value=dial.time.monotonic()+181):
+                self.assertFalse(dial.take_redial())
+            self.assertFalse(dial.REDIAL.exists())
+
+    def test_ramraid_login(self):
+        port = Mock()
+        port.read.side_effect = io.BytesIO(b'\nsubscriber\rsecret\rslip\r').read
+        self.cfg['modem']['protocol_prompt'] = False
+        with patch('sys.stdout',new_callable=io.StringIO) as log:
+            dial.login(port,self.cfg,game=True)
+        self.assertEqual([x.args[0] for x in port.write.call_args_list],
+                         [b'\r\nlogin: ', b'\r\nPassword: ', b'\r\nProtocol: ',
+                          b'\r\naddress: 10.77.0.2\r\n'])
+        self.assertNotIn('secret',log.getvalue())
+        self.assertNotIn('subscriber',log.getvalue())
+
+    def test_ramraid_header_after_ping(self):
+        def packet(proto,payload):
+            size = len(payload)+20
+            return dial.frame(bytes([0x45,0,0,size,0,0,0,0,64,proto,0,0,10,77,0,2,
+                                     194,130,212,35])+payload)
+        udp = packet(17,bytes.fromhex('1a0a1a0a00180000 008100640000')+b'subscriber')
+        port = Mock(in_waiting=1000)
+        type(port).cd = unittest.mock.PropertyMock(side_effect=[True,False])
+        port.read.return_value = packet(1,bytes(8))+udp+udp
+        with patch('dial.select.select',return_value=([port],[],[])), patch('dial.os.write') as send, \
+                patch('sys.stdout',new_callable=io.StringIO) as log:
+            dial.bridge(port,1,True,game=True)
+        self.assertEqual(send.call_count,3)
+        self.assertEqual(log.getvalue().count('RAM RAID UDP request header 008100640000'),1)
+        self.assertNotIn('subscriber'.encode().hex(),log.getvalue())
+
+    def test_game_serial_trace(self):
+        download = dial.Download()
+        header = bytes.fromhex('4500002c0000000040110000')
+        client = bytes.fromhex('0a4d0002')
+        server = bytes.fromhex('c282d423')
+        udp = bytes.fromhex('1a0a1a0a00182202 008300000000') + b'subscriber'
+        with patch('sys.stdout',new_callable=io.StringIO) as log:
+            download.trace(header+client+server+udp, True)
+            download.trace(header+client+server+udp[:-1]+b'x', True)
+            download.trace(header+server+client+udp, False)
+            download.trace(header+client+client+udp, True)
+        output = log.getvalue()
+        self.assertIn('SLIP in 008300000000 16 bytes UDP checksum OK', output)
+        self.assertIn('bad UDP checksum', output)
+        self.assertIn('SLIP out 008300000000', output)
+        self.assertEqual(output.count('RAM RAID SLIP'), 3)
+        self.assertNotIn(b'subscriber'.hex(), output)
+        self.assertNotIn('subscriber', output)
+
+    def test_issue02_short_name_after_owner(self):
+        def packet(checksum, request, name):
+            size = 14 + len(name)
+            return (bytes([0x45, 0, 0, 20+size])
+                    + bytes.fromhex('00004000ff110000 0a4d0002c282d423 1a0a1a0a')
+                    + bytes([0, size]) + bytes.fromhex(checksum + request) + name)
+
+        owner = packet('8f05', '348300000001', b'cdoab029')
+        download = dial.Download()
+        self.assertEqual(download.trace(owner, True), owner)
+        # Fixed vectors for two face fragments, SBL and an odd length name.
+        for request, name, legacy, standard in [
+                ('358300000000', b'test', 'ab33', '0d64'),
+                ('368300000001', b'test', 'aa32', '0c63'),
+                ('378200010000', b'test', 'a933', '0b64'),
+                ('388300000000', b'abc', '2d7c', '2ddd')]:
+            wire = packet(legacy, request, name)
+            expected = packet(standard, request, name)
+            self.assertEqual(dial.Download().trace(wire, True), wire)
+            self.assertEqual(download.trace(wire, True), expected)
+            self.assertEqual(download.trace(expected, True), expected)
+            damaged = wire[:-1] + b'x'
+            self.assertEqual(download.trace(damaged, True), damaged)
 
     def test_slip(self):
         data = bytes(range(256))*3

@@ -239,3 +239,9 @@ __marimo__/
 *.db*
 *.toml
 !pi/example.toml
+
+# Local viewer generated from disc data
+/ramraid-maps.html
+
+# Private RAM RAID files extracted from the user disc
+/pi/ramraid-data/

@@ -18,6 +18,7 @@ Dell / Lenovo RD02-D400 USB voice modem
 │     ↕                                                     │
 │ cdi0         Linux TUN interface · 10.77.0.1              │
 │ network      nftables redirects and filtering             │
+│     ├─ UDP 6666 → 6666  Optional RAM RAID downloads       │
 │     ├─ UDP 53  → 1053   DNS mapping                       │
 │     ├─ TCP 25  → 8025   Optional SMTP submission over TLS │
 │     ├─ TCP 110 → 8110   Mailbox → optional POP3 over TLS  │
@@ -51,12 +52,13 @@ The `network` script applies destination NAT to packets arriving on `cdi0` from 
 
 | What the player requests | What answers | Internet activity |
 |---|---|---|
+| RAM RAID, UDP 6666 to `194.130.212.35` | `10.77.0.1:6666` | Serve only the packaged map, two faces and SBL over the CD-i interface. |
 | DNS, UDP 53 | `10.77.0.1:1053` | Per-call lookup table for built-in names, direct sites and FrogFind reader destinations. |
 | SMTP, TCP 25 | `10.77.0.1:8025` | CD-i HELO and DATA on the private link. Pi authenticates to the configured provider using verified TLS on TCP 465. |
 | POP3, TCP 110, including `194.130.212.34` | `10.77.0.1:8110` | Empty mailbox by default. The Pi ignores the values in USER and PASS. If configured, it logs in to the provider on TCP 995 over TLS using only the credentials in `[mail]`. |
 | NNTP, TCP 119 | `10.77.0.1:8119` | Mixmin over TLS on port 563. Optional POST uses a fresh connection after buffering the article. |
 | HTTP, TCP 80 | `10.77.0.1:8080` | Local HTML, a FrogFind request, or a request to a configured origin. |
-| ICMP echo to `194.130.212.34` | Linux at `10.77.0.1` | Local reply if permitted by the kernel and firewall. |
+| ICMP echo to `194.130.212.34` or `194.130.212.35` | Linux at `10.77.0.1` | Local reply if permitted by the kernel and firewall. |
 | Other traffic | Blocked by the gateway rules | No general forwarding to the LAN or Internet. |
 
 ## How Goto finds the right site
@@ -73,6 +75,8 @@ The Issue 02 HTTP request builder omits the Host header. See the browser disasse
 Built-in names such as `www.cd-online.co.uk` resolve to the Pi. Other eligible hostnames receive temporary addresses without a public DNS lookup by the CD-i. `reader_hostname` checks name syntax and excludes common local suffixes. A DNS reply does not establish that the site exists. The Pi assigns up to 2,048 reader addresses per call, varies the starting address between calls and never recycles an address within a call. At capacity, existing lookups still work and new names receive a negative response.
 
 ## How the Pi handles links
+
+RAM RAID uses `/maze/homepage.html` or `/ram.htm`. Only the network confirmation page at `/maze/launch.htm` arms the next answer attempt for a space-delimited login and explicit address prompt. A timestamp under `/run/cdi-ramraid` survives the call restart and expires after 180 seconds. After keypad detection, `dial.py` consumes the hint before answering and caps the tone-mode delay at four seconds for that attempt. The UDP handler responds locally to the game's legacy destination. The transit chain still blocks forwarding. Linux handles the IP and UDP checksums and reverse address translation. A missing or mismatched asset disables this optional listener. The serial bridge logs the first request header and traces six-byte face and SBL headers in both directions. It reports incoming UDP checksum status for these transfers. After a valid owner face request, it translates checksums matching the Issue 02 leftover owner bytes to standard UDP before TUN delivery. Linux still validates the packet. The server briefly checks for a queued request from the same peer before resending a repeated fragment. The server logs each fragment sent without logging the subscriber name.
 
 The homepage at `/` or `/frog.htm` contains the FrogFind logo, search form and credits. The Pi fetches and caches a valid `/frog.gif` for the call. The Usenet picker has a separate address, `http://10.77.0.1/news.htm`.
 
@@ -103,6 +107,7 @@ The gateway source is under `pi/` in the repository. The ZIP contains the conten
 | `mail.py` | `/opt/cdi/mail.py` | POP3 prompts, provider login over TLS, listing, previews, retrieval and MIME conversion. Forwards DELE to the provider, cancels with RSET and commits pending deletions on QUIT. Also handles outbound SMTP, sender replacement and TLS login. |
 | `news.py` | `/opt/cdi/news.py` | Group picker, NNTP reader, optional public posting and read-only upstream check. |
 | `gateway.py` | `/opt/cdi/gateway.py` | Configuration, DNS, listener startup and modem handoff. |
+| `ramraid.py` | `/opt/cdi/ramraid.py` | Verify private files under `ramraid-data/`, encode the map and answer fragment requests. |
 | `web.py` | `/opt/cdi/web.py` | HTTP, FrogFind, direct sites and upstream checks. |
 | `dial.py` | `/opt/cdi/dial.py` | Serial modem control, login prompts, SLIP framing, TUN exchange and timestamped events. |
 | `tone.py` | `/opt/cdi/tone.py` | Voice-mode dial tone and keypad digit detection. |

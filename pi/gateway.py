@@ -12,6 +12,7 @@ import tomllib
 import dial
 import mail
 import news
+import ramraid
 import web
 
 PI = '10.77.0.1'
@@ -142,6 +143,14 @@ def main():
     with contextlib.ExitStack() as stack:
         listeners = [(UDP, 1053, DNS), (TCP, 8110, mail.Mail),
                      (TCP, 8119, news.News), (TCP, 8080, web.Web)]
+        assets = None
+        if ramraid.ASSETS.is_dir():
+            try:
+                assets = ramraid.load()
+            except (OSError, ValueError) as err:
+                dial.event('RAM RAID assets unavailable', err)
+            else:
+                listeners.append((UDP, 6666, ramraid.Game))
         if cfg['mail'].get('smtp_host'):
             if not mail.smtp_configured(cfg['mail']):
                 parser.error('Check mail.smtp_host, mail.user (full email address) and mail.password')
@@ -151,7 +160,12 @@ def main():
             srv = stack.enter_context(cls((PI, port), handler))
             srv.news = news_settings
             srv.cfg, srv.names = cfg, names
+            if handler is ramraid.Game:
+                srv.assets = assets
+                dial.event('RAM RAID map 0100 ready', len(assets['map 0100']) // ramraid.BLOCK, 'fragments')
             if handler is web.Web:
+                srv.game_ready = assets is not None
+                srv.victory = srv.game_ready and (ramraid.ASSETS / 'victory.map').exists()
                 srv.frog = web.FrogStore(names.reader_site)
             threading.Thread(target=srv.serve_forever,daemon=True).start()
         dial.call(cfg)

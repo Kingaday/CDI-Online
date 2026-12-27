@@ -52,4 +52,3 @@ def listen(port, settings, expect):
     for cmd in ('ATH0','AT+FCLASS=0',settings['init']):
         port.write(cmd.encode('ascii')+b'\r')
         expect(port,b'OK',5)
-    time.sleep(settings.get('answer_delay', 8))

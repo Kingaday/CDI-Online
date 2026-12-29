@@ -1,0 +1,27 @@
+[Unit]
+Description=RAM RAID league maze editor
+Wants=network-online.target
+After=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User=cdi
+Group=cdi
+WorkingDirectory=/opt/cdi
+EnvironmentFile=-/etc/cdi-editor.env
+LoadCredential=password:/etc/cdi-editor.password
+ExecStart=/usr/bin/python3 -u /opt/cdi/editor_server.py --lan
+Restart=on-failure
+RestartSec=10
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ReadWritePaths=/var/lib/cdi/maps
+InaccessiblePaths=-/etc/cdi.toml -/var/lib/cdi/ramraid.db
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

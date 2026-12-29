@@ -1,0 +1,1 @@
+"""Shared browser editor resources."""

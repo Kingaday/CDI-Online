@@ -10,8 +10,10 @@ import threading
 import tomllib
 
 import dial
+import league
 import mail
 import news
+import ramraid
 import web
 
 PI = '10.77.0.1'
@@ -142,19 +144,46 @@ def main():
     with contextlib.ExitStack() as stack:
         listeners = [(UDP, 1053, DNS), (TCP, 8110, mail.Mail),
                      (TCP, 8119, news.News), (TCP, 8080, web.Web)]
+        assets = None
+        if ramraid.ASSETS.is_dir():
+            try:
+                assets = ramraid.load()
+            except (OSError, ValueError) as err:
+                dial.event('RAM RAID assets unavailable', err)
+            else:
+                listeners.append((UDP, 6666, ramraid.Game))
         if cfg['mail'].get('smtp_host'):
             if not mail.smtp_configured(cfg['mail']):
                 parser.error('Check mail.smtp_host, mail.user (full email address) and mail.password')
             listeners.append((TCP, 8025, mail.SMTP))
         names = Addresses(cfg)
+        maps = ramraid.layouts() if assets else {}
+        victory = assets is not None and (ramraid.ASSETS / 'victory.map').exists()
+        session = league.Session(layouts=maps, victory=victory, edits=league.EDITS)
+        game_server = None
+        if maps:
+            dial.event('RAM RAID league layouts ready', len(maps))
         for cls, port, handler in listeners:
             srv = stack.enter_context(cls((PI, port), handler))
             srv.news = news_settings
             srv.cfg, srv.names = cfg, names
+            if handler is ramraid.Game:
+                game_server = srv
+                srv.assets = assets
+                dial.event('RAM RAID map 0100 ready', len(assets['map 0100']) // ramraid.BLOCK, 'fragments')
             if handler is web.Web:
+                srv.league = session
+                srv.game_ready = assets is not None
+                srv.victory = victory
                 srv.frog = web.FrogStore(names.reader_site)
             threading.Thread(target=srv.serve_forever,daemon=True).start()
-        dial.call(cfg)
+
+        def select_challenge(ticket):
+            if game_server is None:
+                raise ValueError('RAM RAID server unavailable')
+            return session.start(ticket, game_server)
+
+        dial.call(cfg, on_login=session.identify, on_challenge=select_challenge)
 
 
 if __name__ == '__main__':

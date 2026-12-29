@@ -1,32 +1,30 @@
-# CD-i dial-in gateway for Raspberry Pi OS
+# CD-i gateway setup and operations
 
-The gateway handles one private modem call at a time. The Pi answers the Dell modem, completes the login prompts, exchanges SLIP packets over serial and uses nftables to bring the disc's old service addresses back to local listeners. The Pi makes separate Internet connections for FrogFind, direct sites, Usenet and optional email. No router port forwarding, general IP forwarding or ISO modification is needed.
+Start with the [wiring and first-call guide](../README.md) if you have the full repository. This reference also works from the installer folder on the Pi. Commands run on the Pi unless marked otherwise.
 
-Choose [fresh installation](#raspberry-pi-3-b-quick-start) or [upgrade](#updating-a-working-slip-installation-with-mail-and-news). For a running gateway, jump to [Goto and FrogFind](#open-a-url-from-goto), [web logs](#reading-the-web-journal), [Usenet](#usenet-settings) or [email](#receiving-email).
+[Install](#raspberry-pi-3-b-quick-start) · [Upgrade](#updating-a-working-slip-installation-with-mail-and-news) · [Settings](#configuration) · [Modem](#1-check-the-physical-link-first) · [News](#usenet-settings) · [RAM RAID](#ram-raid-downloads) · [Editor](#league-maze-editor) · [Web](#frogfind-search-and-reader) · [Mail](#receiving-email)
 
 ## Raspberry Pi 3 B+ quick start
 
-Keep the modem pair private. Anyone able to call this gateway can use the enabled mail and news services.
+Use a fresh Raspberry Pi OS Lite card with Python 3.11+, a normal SSH login with sudo access and a free USB serial port. Connect the original CD-i modem to the RD02-D400 USB voice modem through a private line voltage inducer. See [physical checks](#1-check-the-physical-link-first) for alternatives. Anyone with access to the modem line can use the enabled services.
 
-For a fresh, dedicated card, select Raspberry Pi 3 and Raspberry Pi OS Lite (64-bit) in [Raspberry Pi Imager](https://www.raspberrypi.com/software/). Set the hostname to cdi-pi, create a login and enable SSH. Start with Ethernet and the recommended [5 V, 2.5 A micro USB supply](https://www.raspberrypi.com/products/micro-usb-power-supply/). Connect the Dell RD02-D400 to a Pi USB port, with the line inducer between the modems on a private cable. Keep the loop isolated from public phone lines.
+For RAM RAID, first [extract the disc assets on your computer](../README.md#3-prepare-the-files-on-your-computer) and copy the entire prepared `pi/` folder. A plain Git checkout can run the web, mail and news gateway without disc assets.
 
-Copy the Pi package to the Pi home directory. The commands assume the archive is called `cdi-pi.zip` and contains `setup.sh` at its root. If you cloned the repository on the Pi, use `cd pi` and `sh setup.sh` instead.
+| What you copied | Where to start on the Pi |
+|---|---|
+| Source folder copied to your home directory | `cd ~/pi` |
+| Basic `cdi-pi.zip` from a committed revision | Install `unzip` if needed, then run `unzip ~/cdi-pi.zip -d ~/cdi-pi && cd ~/cdi-pi` |
+| Private `cdi-ramraid*.zip` | [Upgrade an existing gateway](#ram-raid-downloads). These archives omit the fresh installer. |
 
-```sh
-sudo apt update
-sudo apt install unzip
-unzip cdi-pi.zip -d cdi-pi
-cd cdi-pi
-sh setup.sh
-```
+For a new installation, run `sh setup.sh` as your normal user. The script installs dependencies, runs tests, creates the service account, installs the gateway and lists serial ports. Membership in `dialout` gives the service serial access for incoming calls. With extracted maps present, it also starts the [LAN editor](#league-maze-editor).
 
-The installer is for a fresh Pi. It stops if it finds an existing gateway installation, service account or group. It uses sudo for packages, the service account and system files. It prints serial ports before opening the editor. Set `device` to the Dell port and leave the remote mail host empty. The template includes a public Usenet sender. Clear it with `post_as = ""` for read-only access or use your own public address. Save and exit.
+When `sudoedit` opens `/etc/cdi.toml`, check the modem port, leave both mail hosts empty and set `post_as = ""` for read-only news. Save and exit. The installer checks routes and TUN support, then sends ATZ and the configured initialization string. It leaves the modem gateway stopped. If the check fails, correct settings with `sudoedit /etc/cdi.toml` and rerun `sudo -u cdi python3 /opt/cdi/preflight.py` with the gateway stopped.
 
-The preflight sends ATZ and the initialization string to the specified device. It leaves the service stopped. If a check fails, correct the settings with `sudoedit /etc/cdi.toml`, then rerun `sudo -u cdi /usr/bin/python3 /opt/cdi/preflight.py`. A successful probe confirms AT command handling. It does not dial, negotiate a connection or test any providers. Set the [Issue 02 profile](#version-2-profile) on the player, then go to [the first call](#3-first-aberdeen-call). Skip the manual installation.
+After `Modem ready`, set the [Issue 02 profile](#version-2-profile) and [start the first call](#3-first-aberdeen-call). Skip the manual installation.
 
 ## Updating a working SLIP installation with mail and news
 
-Use this procedure between calls on an existing SLIP installation. Extract the new ZIP into a fresh directory, then run the commands below from that directory. Skip `setup.sh` on upgrades. The commands back up the installed software and configuration, install the matching Python modules including `web.py`, and verify that `/etc/cdi.toml` is unchanged.
+Use this procedure between calls for the **base gateway**. Run the commands from a fresh copy of the complete `pi/` source folder or an unpacked `cdi-pi.zip`. For an editor or game asset update, use the [RAM RAID installer](#ram-raid-downloads) separately. It leaves `mail.py`, `news.py` and `preflight.py` untouched. Skip `setup.sh` on upgrades. The commands back up the installed software and configuration, install the matching Python modules including `web.py`, and verify that `/etc/cdi.toml` is unchanged.
 
 Install `gateway.py` and `web.py` together from the same revision. The DNS and web handlers share routing information. No new TOML key is required for automatic browsing. The current SLIP service unit works unchanged for this update. If your installation predates news support, add the [news settings](#usenet-settings) before starting the update.
 
@@ -35,11 +33,13 @@ Install `gateway.py` and `web.py` together from the same revision. The DNS and w
 ```sh
 python3 -m unittest -v &&
 backup=$(sudo mktemp -d /var/backups/cdi-XXXXXXXX) &&
-sudo cp -a /opt/cdi /etc/cdi.toml "$backup/" &&
 echo "Backup saved in $backup" &&
 sudo systemctl stop cdi.service &&
+sudo cp -a /opt/cdi /etc/cdi.toml "$backup/" &&
 sudo install -m 755 network /opt/cdi/ &&
-sudo install -m 644 web.py mail.py news.py dial.py tone.py preflight.py gateway.py /opt/cdi/ &&
+sudo install -m 644 web.py ramraid.py league.py mail.py news.py dial.py tone.py preflight.py gateway.py /opt/cdi/ &&
+sudo install -d -o cdi -g cdi -m 700 /var/lib/cdi &&
+sudo -u cdi python3 /opt/cdi/league.py &&
 sudo cmp /etc/cdi.toml "$backup/cdi.toml" &&
 sudo -u cdi /usr/bin/python3 /opt/cdi/preflight.py &&
 sudo systemctl start cdi.service
@@ -70,7 +70,7 @@ sudo journalctl -fu cdi.service
 
 ### Rollback
 
-In the same shell, use the backup from the upgrade. In a new shell, first set `backup` to the saved directory path. This restores the previous software and replaces any configuration edits made since the backup.
+These commands apply only to the base gateway backup above. They restore installed code and TOML, leaving league data and editor settings alone. The RAM RAID upgrade has a different backup layout. In the same shell, use the backup from the base upgrade. In a new shell, first set `backup` to the saved directory path. This restores the previous software and replaces any configuration edits made since the backup.
 
 ```sh
 test -n "${backup:-}" &&
@@ -105,11 +105,13 @@ The Dell needs a Linux driver exposing a usable serial modem with AT commands an
 
 ### Version 2 profile
 
-Select the first number **01224418025** (Aberdeen) on the CD-i, using tone dialing on the isolated line. The Pi answers on detection of dialing and does not check the number. The disc maps this entry to Pipex, provider 0. Enter any subscriber ID and password the player accepts, for example **12345** and **DDDDD**. The Pi prompts for both and discards the replies. Use dummy values because the modem link carries them in plain text. If protocol selection is available choose SLIP. This profile was verified on Issue 02 hardware. Saved settings could change the protocol.
+Select the first number **01224418025** (Aberdeen) on the CD-i, using tone dialing on the isolated line. The Pi answers on detection of dialing and does not check the number. The disc maps this entry to Pipex, provider 0. Enter any subscriber ID and password the player accepts, for example **12345** and **DDDDD**. The Pi discards the password. The league recognises a registered profile by a hash of the dial-in name. Use dummy values because the modem link carries them in plain text. If protocol selection is available choose SLIP. This profile was verified on Issue 02 hardware. Saved settings could change the protocol.
 
 **Access control.** Anyone who can call the modem can read and permanently delete mail, send messages and post to Usenet when those services are configured. Keep the line private, including on a PBX.
 
 ## 2. Install and configure
+
+**Manual alternative to `setup.sh`.** Skip this section if you ran the installer. Start in the copied source directory after the dependency and test commands above.
 
 Use a dedicated Pi with no conflicting 10.77.0.1 or 10.77.0.2 address, cdi0 interface or cdi_gateway nft table. Commands assume a fresh installation. Network setup runs as root. The gateway runs as the cdi user. Keep /opt/cdi and the config writable only by root.
 
@@ -117,16 +119,19 @@ Use a dedicated Pi with no conflicting 10.77.0.1 or 10.77.0.2 address, cdi0 inte
 sudo adduser --system --group --no-create-home cdi
 sudo adduser cdi dialout
 sudo install -d -m 755 /opt/cdi
-sudo install -m 644 gateway.py web.py mail.py news.py dial.py tone.py preflight.py /opt/cdi/
+sudo install -m 644 gateway.py web.py ramraid.py league.py mail.py news.py dial.py tone.py preflight.py /opt/cdi/
+sudo install -d -o cdi -g cdi -m 700 /var/lib/cdi
+sudo -u cdi python3 /opt/cdi/league.py
+sh install-ramraid.sh
 sudo install -m 755 network /opt/cdi/
 sudo install -m 644 cdi.service /etc/systemd/system/
 sudo test -e /etc/cdi.toml || sudo install -o root -g cdi -m 640 example.toml /etc/cdi.toml
 sudo systemctl daemon-reload
 sudoedit /etc/cdi.toml
-sudo -u cdi python3 /opt/cdi/gateway.py /etc/cdi.toml --probe
+sudo -u cdi python3 /opt/cdi/preflight.py
 ```
 
-Probe sends ATZ and the configured initialization string. It resets the active modem settings. Expect “Modem ready”. If the combined command returns ERROR check the modem manual for supported DTR and carrier settings. Port speed is the USB serial rate, independent of the negotiated telephone speed.
+The preflight modem probe sends ATZ and the configured initialization string. It resets the active modem settings. Expect “Modem ready”. If the combined command returns ERROR check the modem manual for supported DTR and carrier settings. Port speed is the USB serial rate, independent of the negotiated telephone speed.
 
 Leave both mail hosts empty on the first test and set `post_as = ""` for read-only news. Keep `answer = "tone"` and select the correct Dell serial device. The dummy dial-in password travels over the isolated line in clear text.
 
@@ -139,11 +144,13 @@ sudo journalctl -fu cdi.service
 
 Wait for “Sending dial tone” before dialing. The gateway expects login, password and protocol responses. If “Expected SLIP” appears, check the player's saved protocol. If the player stalls at the protocol prompt, try protocol_prompt = false in /etc/cdi.toml and restart cdi.service. For optional packet summaries, install tcpdump with `sudo apt install tcpdump` and run `sudo tcpdump -ni cdi0 -tttt ip` while the service is running.
 
-Read the journal from the top. Timestamps are seconds from process startup. `Carrier connected` confirms modem negotiation only. An unanswered prompt points to the login exchange. “Dial-in prompts complete, switching to SLIP” means the Pi sent the SLIP banner. “First inbound SLIP IPv4 packet” confirms the player sent IP data, and a DNS, HTTP or POP3 event confirms the request reached a local handler. DCD low means the modem reported loss of carrier. “Pi dropping DTR” is local cleanup, including after a timeout. The gateway omits login values and packet contents. Share just the timestamped events if troubleshooting.
+Read the journal from the top. Timestamps are seconds from process startup. `Carrier connected` confirms modem negotiation only. An unanswered prompt points to the login exchange. “Dial-in prompts complete, switching to SLIP” means the Pi sent the SLIP banner. “First inbound SLIP IPv4 packet” confirms the player sent IP data, and a DNS, HTTP or POP3 event confirms the request reached a local handler. DCD low means the modem reported loss of carrier. “Pi dropping DTR” is local cleanup, including after a timeout. The gateway omits login values. RAM RAID diagnostics include packet headers. Treat logs and captures as private. Share just the timestamped events if troubleshooting.
 
-Use 10.77.0.2 for the player, 10.77.0.1 for DNS and mail where editable. The Pi intercepts UDP 53 and TCP ports 25, 80, 110 and 119 even with fixed provider addresses. The SMTP listener only starts when configured. It locally answers the old ping to 194.130.212.34 through Linux ICMP. Check that your firewall permits this traffic.
+Use 10.77.0.2 for the player, 10.77.0.1 for DNS and mail where editable. The Pi intercepts UDP 53 and TCP ports 25, 80, 110 and 119 even with fixed provider addresses. The SMTP listener only starts when configured. Linux answers the redirected pings to 194.130.212.34 and 194.130.212.35. Check that your firewall permits this traffic.
 
 Open http://10.77.0.1/ or http://www.cd-online.co.uk/ on the player. Both open the FrogFind homepage. Enter a search term and select **Go**. On failure compare packet summaries to logs. No packets after login suggests a serial prompt, address, carrier or framing issue. Do not share raw captures or mail contents.
+
+Press **Ctrl+C** to exit the log view. After a successful call, [enable answering at boot](#5-automatic-answering). The LAN editor has its own service.
 
 ## Usenet settings
 
@@ -178,6 +185,245 @@ Restart `cdi.service` between calls. Open `http://10.77.0.1/news.htm` and choose
 Sending makes the subject, message and configured address public. Mixmin may add identifying headers. The gateway replaces the CD-i From field, preserves reply References and accepts one selected group per message. Use plain ASCII text. The default maximum incoming article size is 128 KiB with lines up to 998 characters before dot stuffing. Omit lines containing only a period if the player does not escape them.
 
 The Pi collects the message locally, then opens a new verified TLS connection. `NNTP POST 340 awaiting article` means the gateway is ready for the CD-i. `NNTP POST result 240` means Mixmin accepted the article. Propagation and moderation can delay visibility. If the journal reports an unknown outcome, check the group before sending again. The gateway never automatically resubmits an article. For reading, it can reconnect once after a lost connection before receiving a status reply and reselect the group when needed. The standalone `python3 news.py example.toml` check remains read-only.
+
+## RAM RAID downloads
+
+**Existing gateway only.** If you installed the extracted assets with `setup.sh`, skip to [testing on the CD-i](#test-on-the-cd-i). To update from prepared sources, run `sh upgrade-ramraid.sh` from the copied folder containing `ramraid-data/`. The ZIP procedure below is an alternative.
+
+**On your computer**, place the raw Issue 02 ISO beside the top-level README. Run these commands from the repository root, replacing the login and address.
+
+```sh
+python3 -m research.package_ramraid
+scp dist/cdi-ramraid.zip piuser@10.0.9.126:~/
+```
+
+The private archive includes all ten disc maps, two faces, one AI file and the editor. Keep it out of Git and public releases. For [Victory Lane](#victory-lane-test-for-maze-0100), add `--victory` and substitute `cdi-ramraid-victory.zip` in both transfer and extraction commands.
+
+**On the Pi**, finish any call and save editor work. Install `unzip` if necessary. Run these commands as your normal login user. The installer tests the archive, backs up `/opt/cdi` and existing league data under `/var/backups/cdi-ramraid-*/`, then starts both services. It leaves `/etc/cdi.toml` alone. Keep the printed backup paths.
+
+```sh
+work=$(mktemp -d) &&
+unzip -q ~/cdi-ramraid.zip -d "$work" &&
+sh "$work/upgrade-ramraid.sh" &&
+sudo journalctl -n 25 -fu cdi.service
+```
+
+Check for `RAM RAID league layouts ready 6` and the dial tone. Slot 0100 has 49 fragments with Practice Arena or seven when Victory Lane is present. A standard upgrade preserves an installed Victory Lane. If the
+assets are absent or fail verification the browser, practice links and
+other gateway services are still available. Run
+`sudo -u cdi python3 /opt/cdi/ramraid.py` to check the installed files.
+
+### League maze editor
+
+From the repository root on your computer, run `python3 -m research.package_ramraid --extract`
+with the raw Issue 02 ISO there. Add `--victory` for the optional test map
+(Node.js 18+). Copy the whole `pi/` folder with its new `ramraid-data/`
+directory to the Pi. Run `sh setup.sh` for a new installation or
+`sh upgrade-ramraid.sh` for an existing gateway. The private RAM RAID
+ZIP above also installs the editor on existing gateways. Upgrades keep
+existing Victory Lane files and published maps.
+
+With the maps installed, **cdi-editor.service** starts automatically at
+boot, independently of the modem. Find the address and password on your Pi.
+
+```sh
+sudo journalctl -u cdi-editor.service -n 10 --no-pager
+sudo cat /etc/cdi-editor.password
+```
+
+Open the logged URL on the same trusted LAN, for example
+[http://10.0.9.126:8765/](http://10.0.9.126:8765/). Sign in as `editor`
+with that password. Your browser can remember it. No SSH tunnel is needed.
+HTTP sends credentials and content without encryption. Never reuse this
+password or forward the port to the Internet.
+
+The editor selects the first available private IPv4 address outside the
+modem link. To pin it to one LAN, use `CDI_EDITOR_IP=10.0.9.126 sh upgrade-ramraid.sh`
+during installation, substituting your Pi's address. This saves the choice
+in `/etc/cdi-editor.env`. Reserve the address in your router. If it changes,
+edit that file and run `sudo systemctl restart cdi-editor.service`. An empty
+file restores automatic selection. To turn the editor off, run
+`sudo systemctl disable --now cdi-editor.service`. Reinstalling RAM RAID
+enables it again.
+
+1. Choose a destination under **League**. Slots 0101–0106 are shared by all
+   owners of each layout. Optional 0100 affects ranked Victory Lane only.
+2. Edit the loaded map or replace it with **Disc maps**, **New maze** or
+   **Open JSON / .map**. Native imports use the editor's supported geometry
+   and objects. Rebuilding custom geometry may change AI and visibility data.
+3. Include a start, a face token and enough accessible power to meet the
+   target. Each smiley gave 10 power in hardware tests. The editor cannot
+   guarantee that a maze is winnable. Use **Save JSON** for a local backup.
+4. Choose **Publish to Pi** and confirm the destination. The next ranked
+   redial logs `RAM RAID custom layout`. Games already downloading keep
+   their current map. League titles, values, owners and AI stay unchanged.
+5. **Restore original** discards the published override. The Pi keeps
+   original files in `/opt/cdi/ramraid-data/` and overrides in
+   `/var/lib/cdi/maps/`. Back up that folder along with the league database.
+
+### RAM RAID league
+
+The [Victory Lane build](#victory-lane-test-for-maze-0100) adds an optional stationary target. The installer creates a private directory for
+`/var/lib/cdi/ramraid.db`. The RAM RAID upgrade script backs up this directory alongside the old software. The league is independent of the map files and TOML.
+The database stays on the Pi across calls, reboots and upgrades.
+
+1. Dial in with your usual CD-i subscriber ID and open RAM RAID on the
+   disc or enter `http://10.77.0.1/ram.htm` in Goto.
+2. Select **Register now**, enter 1–12 ASCII letters or digits and choose
+   Chris or Paul. The six regular league layouts use the selected player and owner faces. Victory Lane has fixed test faces.
+   Names must be unique regardless of case. The first player receives
+   ID ra001 and owns Silicon Valley worth 100 power.
+3. Return to **RAM RAID home**. Select **My mazes** or **League table**.
+   Select any raider to see their holdings. Five computer players start
+   with 450, 330, 220, 120 and 110 power. Equal totals share a rank.
+4. Redial with the same subscriber ID to recover the same profile.
+   Different subscribers can register independently. Anyone using the
+   same dial-in name shares the profile, regardless of password.
+5. **Victory Lane Test** works before and after registration. Its fixed
+   test IDs and power reports have no effect on the league.
+
+Power is the sum of all owned maze values, including zero for players
+without mazes. Practice games and the standalone Victory Lane Test remain
+unranked. To check the installed database between calls, run
+`sudo -u cdi python3 /opt/cdi/league.py`. This prints the raider count,
+including computer players.
+
+### Challenge an opponent
+
+With the game assets installed, look for
+`RAM RAID league layouts ready 6`. Log in with your registered subscriber
+ID. Go to **League table**, select **MAINFRAME**, then **Digital Fortress**.
+The confirmation page shows the current owner, maze power and your
+league power. Select **Start Raid** within 180 seconds or choose **Cancel**
+to clear the redial. If a link expires, reopen the opponent profile.
+
+For the original layout, the journal should show `RAM RAID challenge armed 0102 Digital Fortress`
+and, on the second call, `RAM RAID challenge map 0102 ready 32 fragments`.
+Ignore the earlier startup message for slot 0100. Expect two fragments
+per face and 40 SBL fragments. The face moves in regular league mazes. Custom layouts can change the fragment count.
+
+After winning, choose upload and follow the report link with the same
+subscriber ID before selecting another challenge. Reach at least the
+maze value (minimum 100) to take ownership. Digital Fortress requires
+110. Even a run worth 160 transfers exactly 110 league power from its
+owner to you. A lower score leaves ownership unchanged. Refreshing a
+reported result cannot award it again. Attempts from before scoring was introduced remain unranked.
+
+Ranked reports log `RAM RAID league maze transferred` or
+`RAM RAID league below target`.
+
+**Temporary ranked Victory Lane**
+
+With the Victory Lane package installed, run the following between calls.
+
+```sh
+sudo -u cdi python3 /opt/cdi/league.py --ranked-victory on
+```
+
+This adds one 110-power holding to MAINFRAME. Go to **League table**,
+**MAINFRAME**, **Victory Lane**, **Start Raid**. Upload the result and
+open the report link. A rating of 110 or more transfers the holding.
+With starting totals, MAINFRAME goes from 560 to 450 and you go from
+100 to 210. Redial and check **My mazes**. The homepage test remains unranked.
+
+To retire just this holding and subtract its 110 power from its current
+owner, run the following between calls.
+
+```sh
+sudo -u cdi python3 /opt/cdi/league.py --ranked-victory off
+```
+
+The change persists across restarts. Repeating `on` while active preserves
+ownership. Turning it off then on starts a fresh test with MAINFRAME.
+
+| Maze | Disc layout | Network ID | Fragments |
+| --- | --- | --- | --- |
+| Silicon Valley | 000 | 0101 | 49 |
+| Digital Fortress | 001 | 0102 | 32 |
+| Memory Bank | 002 | 0103 | 37 |
+| Data Prison | 003 | 0104 | 35 |
+| Circuit Breaker | 004 | 0105 | 40 |
+| System Failure | 005 | 0106 | 43 |
+
+Only registered raiders can challenge other owners. You cannot challenge
+your own holdings. A missing optional layout appears offline. The same
+layout can belong to several players as separate holdings. The **Victory
+Lane Test** entry still uses slot 0100 with stationary AI.
+
+### Test on the CD-i
+
+Connect normally, then follow the disc's online RAM RAID link. The original
+`http://www.cd-online.co.uk/maze/homepage.html` and the short Goto address
+`http://10.77.0.1/ram.htm` both open the local launch page. FrogFind remains
+the default login page. No TOML changes are needed.
+
+Look for `RAM RAID homepage /maze/homepage.html` or `RAM RAID homepage /ram.htm`
+in the service journal. Select **Practice Arena** first. Allow about 15 seconds
+for the screen to go black and the game to start. Try **More Practice** on
+another visit. Both links invoke the disc's local handler, so no HTTP request
+is expected for the click itself.
+
+Both practice links have launched on hardware. **Victory Lane Test** (or **Network Game Test** without the override) opens
+a local confirmation page. Check for `RAM RAID next call armed for 180 seconds`
+before selecting **Start Network Game** immediately. Use **Cancel test** if
+you change your mind. The hint applies to the next answer attempt, even if it fails. If you see
+the old page, reopen `http://10.77.0.1/ram.htm` in Goto.
+
+The browser hangs up and the game calls back. The normal service restart
+between the calls is expected. In tone mode, look for `RAM RAID answer delay
+4 seconds` before the answer. Only armed calls cap the configured delay at
+four seconds. Install `dial.py` and `tone.py` together because the delay moved
+from the tone listener into the call handler. Look for `RAM RAID redial login`, then
+`RAM RAID address sent`, the first SLIP packet and `RAM RAID UDP request header`.
+For Practice Arena, look for `RAM RAID sent map 0100 fragment 1/49` through `49/49`. Victory Lane uses `1/7` through `7/7`. Expect two
+fragments per face and 40 SBL fragments. The counts in the journal start
+at one. A repeat means the player requested that fragment again. If the
+first UDP header appears without a sent fragment, check the installed
+assets and nftables rules. The player normally hangs up before gameplay.
+Reports from the standalone test leave league standings unchanged.
+The CD-i 450 downloaded all 93 fragments of the Practice Arena transfer and launched maze 0100.
+The Practice Arena layout matched the editor and enemies moved normally.
+On that call, `corrected Issue 02 UDP checksum` appeared for both player
+face requests and all 40 SBL requests. A hangup shortly after
+`RAM RAID sent SBL 001 fragment 40/40` is expected.
+
+If it stalls, save the journal from the last map fragments
+through carrier loss. `RAM RAID skipped queued retry` marks a duplicate
+with a newer request waiting. For faces and SBL, `RAM RAID SLIP in` shows
+the request before Linux handles it and `RAM RAID SLIP out` shows a reply
+written to the modem. Neither confirms receipt on the player.
+
+### Victory Lane test for maze 0100
+
+Build with `python3 -m research.package_ramraid --victory` on the Mac
+with Node.js 18+ and the Issue 02 ISO. Copy `dist/cdi-ramraid-victory.zip` to the Pi
+and use its filename in the upgrade steps. The archive includes an editable
+`victory.ramraid.json` and a verified `ramraid-data/victory.map`.
+Look for **Victory Lane** on the launch page and seven map fragments
+in the journal. The startup line should include `stationary face`.
+For Victory Lane only, the Pi sets the face's forward speed to zero
+in the downloaded SBL 001. Both faces and all 40 SBL fragments still
+download. Collect the smileys, stop short of the face and fire the gun.
+Allow the animation to finish. Choose upload to return to the browser, then follow the report link. Choosing Quit may skip score submission.
+
+The original Practice Arena stays in place. The online slot selects
+Victory Lane when the override is present. To restore the original
+online maze between calls, retire any ranked Victory Lane holding and restart both services on the Pi.
+
+```sh
+sudo -u cdi python3 /opt/cdi/league.py --ranked-victory off &&
+sudo mv /opt/cdi/ramraid-data/victory.map /opt/cdi/ramraid-data/victory.map.off &&
+sudo systemctl restart cdi.service cdi-editor.service
+```
+
+### RAM RAID Report
+
+After a network game, select **here** on the report screen while the Pi
+is ready to answer another call. A zero result can return directly to
+the homepage. For a recognised `/cgi-bin/gamend.pl` query the Pi displays
+the power rating locally. The journal records the route, query length
+and whether a rating was recognised. Standalone tests leave standings unchanged. A valid ranked report can transfer the challenged maze and update standings.
+On the CD-i 450, a Victory Lane win produced a 36-character report and the browser displayed power rating 160.
 
 ## FrogFind search and reader
 
@@ -308,5 +554,7 @@ The gateway was tested on the same hardware after upgrading and again after remo
 A later hardware check reported normal browsing with automatic Goto routing and hybrid links. The separate boundary test confirmed 158 characters passed and 159 were truncated. The diagnostic pages have since been removed.
 
 With eclipso, the player reported new mail, displayed sender and subject, opened messages and stopped showing literal quoted-printable line markers after decoding. Composing, replying and deleting a message on the server worked on hardware. The “letter truncated” warning persists.
+
+The CD-i 450 launched both practice games and downloaded Practice Arena as maze 0100. Registration, a Digital Fortress challenge and a ranked Victory Lane transfer worked. The editor was reachable from a computer on the LAN. Custom layout publishing and restoration were tested locally. A complete published-layout playthrough on hardware remains unverified.
 
 Run `python3 -m unittest -v` from the `pi` directory for offline tests. These use simulated mailboxes and do not send or delete real mail.

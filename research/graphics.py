@@ -51,12 +51,12 @@ def graphics(rtfs, faces):
             raise ValueError(f'Unexpected Issue 02 graphics bank: {name}')
         if name == 'level02.tex':
             output['hud'] = cockpit(raw)
-        # Only the pickup SPR records are needed from the mixed .aud bank.
+        # The mixed .aud bank starts with passage and switch textures.
         if name == 'level02.aud':
-            raw = raw[36366:40358]
+            raw = raw[1028:40358]
         else:
             output[raw[:3].decode()] = encode(raw[4:388])
-        # Both banks mix wall and sprite records. Keep the bright half-panel
+        # The banks mix wall and sprite records. Keep the bright half-panel
         # and reflect it at draw time. A column includes two guard samples.
         for marker in re.finditer(rb'TEX\x00', raw):
             start = marker.end()

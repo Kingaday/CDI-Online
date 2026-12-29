@@ -500,10 +500,34 @@ words (`0x7c84–0x7cc0`). The first five give X, Y, type, number and wall textu
 index. All 30 switch positions match the centres of their corresponding wall
 segments, including multi-segment switches. The editor highlights those segments.
 
-The activation checks at `0x2512–0x2598` and opening routine at `0x2f64` identify
-1 as an ordinary wall control, 26 blue, 27 yellow, 28 red and 52 as requiring at least
-100 power. Type 51 changes the wall texture without checking keys or power.
-Its gameplay role is unconfirmed. Maps 000 and 005 have all three key colours.
+The loader prepends records to a linked list at `0x4134`. The use action at
+`0x24a8` calls `0x2efc`, which scans in reverse file order. Both absolute
+coordinate differences must be strictly below 64 native units (one tile).
+Facing and sight are irrelevant. The first match ends the search even if
+its state word at +14 is already set.
+
+The checks at `0x2512–0x2598` read key flags or compare current power with
+100. Failure plays effect 2. Success at `0x2f64` sets the state word to 1,
+updates texture slots and leaves keys and power intact.
+
+| Type | Requirement | Active control material | Passage side materials | Effect |
+|---|---|---|---|---|
+| 1 | None | 60 | 2 | 1 |
+| 26, 27, 28 | Blue, yellow, red key respectively | 60 | 2 | 1 |
+| 51 | None | 74 | No side slots | 54 |
+| 52 | 100 or more power | 78 | 2 | 1 |
+
+At `0x16bce–0x16c7c`, movement sample 2 uses the NavGrid byte as a
+switch number. A missing or inactive record blocks movement. Closed linked
+passages trigger effect 0 on collision. Type 51 skips that sound. On all
+seven type 51 controls the conditional samples straddle the wall itself.
+The other 23 controls release separate passage cells. Maps 000 and 005
+have all three key colours. The browser tests exercise all 30 records.
+
+The preview draws the actual wall edges and keeps the activated type 51
+texture visible as you walk through it. Collision and sight rays use the
+conditional cells. The precise rendering on hardware still needs checking.
+Repeated collision sounds are limited to twice per second in the preview.
 
 #### Create a maze
 
@@ -626,9 +650,9 @@ Girl and Crash launch types `0x403` and `0x407` via slot `0x60` at `level02.cai 
 
 Browser assumptions include 12 ticks per second, clock parity for slot `0x18`, simplified rays, vector rounding, collisions, knockback and shared counters. Difficulty filtering and exact CD-i timing remain unverified. For comparison, use the same facing, route and distance on hardware and in the editor. Compare first contact, wind-up and recovery before testing multiple enemies.
 
-**Browser graphics.** The Issue 02 files `game/rtfs/level02.tex` and `level02.spr` both contain `TEX` and `SPR` records. The leading `PLT` and `PLS` palettes each contain 128 RGB triples. The preview mirrors 32 bright wall columns, each with 64 samples between guard bytes. It looks up the material using the wall edge's slot at offset `0x2000`. The two banks yield 29 material IDs. The editor uses a schematic fallback for missing materials, including 66.
+**Browser graphics.** The Issue 02 files `game/rtfs/level02.tex` and `level02.spr` both contain `TEX` and `SPR` records. The leading `PLT` and `PLS` palettes each contain 128 RGB triples. The preview mirrors 32 bright wall columns, each with 64 samples between guard bytes. It looks up the material using the wall edge's slot at offset `0x2000`. The two banks yield 29 material IDs. The mixed `level02.aud` bank adds four more at decimal offsets 1028, 20082, 22208 and 24334. These are passage materials 0 and 2 and activated switch materials 60 and 74. The editor uses a schematic fallback for missing materials, including 66.
 
-Four remaining pickup records are in `game/rtfs/level02.aud`. At decimal offsets 36366, 37364, 38362 and 39360, the class 2 subtypes 7, 3, 1 and 2 correspond to gun ammo (2007), missiles (2046), grenades (2048) and the medikit (2012). Each record contains one 16 × 32 frame. The extractor reads only these four sprite records from the verified bank for the preview.
+Four remaining pickup records are in `game/rtfs/level02.aud`. At decimal offsets 36366, 37364, 38362 and 39360, the class 2 subtypes 7, 3, 1 and 2 correspond to gun ammo (2007), missiles (2046), grenades (2048) and the medikit (2012). Each record contains one 16 × 32 frame. The extractor reads the graphics region before the first sound record.
 
 Sprite class and subtype come from the allocation branches above. The decoder reads six-byte frame headers with height and width shift, followed by column-major indices. The preview uses up to sixteen cycles with five viewing angles, treating 0 and 255 as transparent. It draws the owner's 32 × 32 face with the sprite palette. Enemy cycles come from the AI state. Other cycle timing, mirroring and lighting are approximations. The extracted `graphics.json` stays in the ignored private asset directory.
 

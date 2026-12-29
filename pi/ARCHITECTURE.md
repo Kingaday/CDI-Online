@@ -141,7 +141,7 @@ opening a league design or importing a map. No extra database field is needed.
 | `editor/native.js` | Compiles native maps, including collision, visibility, switches and shared navigation directions. |
 | `editor/patrol.js` | Selects sprites, requests previews and draws patrols. |
 | `editor/play_ai.js` | Interprets enemy routines from the verified Issue 02 `level02.cai` included in the editor page. Each playtest has independent sprite state and shared counters. Browser callbacks handle navigation, sight, attacks and knockback. |
-| `editor/play.js` | Runs local combat, ammo counters, projectiles and blast checks using the league launch parameters, compiled collision samples, switch records and patrol traces. |
+| `editor/play.js` | Runs local combat, ammo counters, projectiles and blast checks using the league launch parameters, compiled collision samples and patrol traces. Each run keeps its own switch states and texture table. The navigation grid connects conditional cells to switch numbers. |
 | `editor/play_audio.js` | Loads the effects bank and selected music from the authenticated editor audio routes. Web Audio handles mixing, pausing and playback in the browser. |
 | `editor/play_view.js` | Fetches optional private artwork from `GET /graphics` on first playtest, caches decoded tiles and draws both views on Canvas. Handles keyboard controls and discards the simulation on exit. |
 | `editor/league.js` | Manages drafts, published designs, maze settings and player accounts. |

@@ -10,7 +10,7 @@ class MazeRun {
     this.bytes=bytes;
     this.face=data.players?.find(p=>p.id===slot?.owner_id)?.face||'Chris';
     this.target=slot?.power||100;
-    this.controls=new Map();this.sliding=new Map();
+    this.textures=bytes.slice(TEX,SECTOR);
     this.open=new Set();
     this.keys=new Set();
     this.sprites=[];this.projectiles=[];this.bursts=[];
@@ -19,11 +19,11 @@ class MazeRun {
     this.time=this.cooldown=this.flash=this.hurt=this.messageUntil=0;
     this.outcome='';
     const {objects,switches}=nativeTables(bytes);
-    project.doors.forEach(([kind,edges],i)=>{
-      const control={kind,number:switches[i][3]};
-      if(kind===51)this.sliding.set(control.number,control);
-      for(const edge of edges)this.controls.set(edge,control);
-    });
+    // The loader prepends each switch to the active list (cdi_game 0x4134).
+    this.switches=switches.reverse().map(([x,y,kind,number,slot,left,right])=>
+      ({x:x/64,y:y/64,kind,number,slot,left,right}));
+    this.bySlot=new Map(this.switches.map(c=>[c.slot,c]));
+    this.byNumber=new Map(this.switches.map(c=>[c.number,c]));
     for(const obj of objects){
       const [id,x,y,facing]=obj;
       if(id===1){
@@ -58,15 +58,25 @@ class MazeRun {
   gate(u,v){
     if(movement(this.bytes,u,v)!==2)return 0;
     const number=this.bytes[NAV+(v>>2)*64+(u>>2)];
-    return this.open.has(number)?0:number;
+    return this.open.has(number)?0:number||-1;
   }
   free(x,y){
     if(x<0||y<0||x>=64||y>=64)return false;
     const u=Math.floor(x*4),v=Math.floor(y*4),state=movement(this.bytes,u,v);
     return state===0 || (state===2 && !this.gate(u,v));
   }
-  // Traverse quarter cells to see the same conditional passages as MoveGrid.
-  ray(dx,dy,ox=this.x,oy=this.y){
+  walk(x,y){
+    if(this.free(x,y)){this.x=x;this.y=y;return;}
+    if(x<0||y<0||x>=64||y>=64)return;
+    const c=this.byNumber.get(this.gate(Math.floor(x*4),Math.floor(y*4)));
+    if(c&&c.kind!==51&&this.time>=(this.bumpUntil||0)){
+      this.sound(0);this.bumpUntil=this.time+.5;
+      this.say('Passage '+c.number+' closed');
+    }
+  }
+  // View rays see wall textures. Collision rays also check conditional samples
+  // and can cross an activated type 51 surface.
+  ray(dx,dy,ox=this.x,oy=this.y,view=false){
     let u=Math.floor(ox*4),v=Math.floor(oy*4);
     const sx=dx<0?-1:1,sy=dy<0?-1:1;
     const du=dx ? .25/Math.abs(dx):Infinity,dv=dy ? .25/Math.abs(dy):Infinity;
@@ -86,28 +96,34 @@ class MazeRun {
       }
       const pos=vertical?oy+dy*t:ox+dx*t;
       if(u<0||v<0||u>=256||v>=256)return {t,vertical,pos};
-      const gate=this.gate(u,v);
-      if(gate){
-        const control=this.sliding.get(gate);
-        return {t,vertical,pos,gate,control,material:control?materials[control.kind]:0};
-      }
+      if(!view&&this.gate(u,v))return {t,vertical,pos};
       if(edge>=0 && this.bytes[edge]){
-        const control=this.controls.get(edge);
-        if(control?.kind===51 && this.open.has(control.number))continue;
-        return {t,vertical,pos,control,material:this.bytes[TEX+this.bytes[edge]]};
+        const slot=this.bytes[edge],control=this.bySlot.get(slot);
+        const active=control&&this.open.has(control.number);
+        if(!view&&control?.kind===51&&active)continue;
+        return {t,vertical,pos,control,active,material:this.textures[slot]};
       }
     }
     return {t:96,pos:0};
   }
+  nearbySwitch(){
+    // Strict 64-unit bounds on both axes, independent of heading (0x2efc).
+    return this.switches.find(c=>Math.abs(c.x-this.x)<1&&Math.abs(c.y-this.y)<1);
+  }
   use(){
-    const hit=this.ray(Math.cos(this.angle),Math.sin(this.angle));
-    if(!hit.control||hit.t>1.8)return this.say('Face a nearby switch');
-    const {kind,number}=hit.control;
+    const c=this.nearbySwitch();
+    if(!c)return this.say('Move closer to the switch');
+    const {kind,number,slot,left,right}=c;
     if(this.open.has(number))return this.say('Already open');
     const key={26:5,27:6,28:13}[kind];
-    if(key && !this.keys.has(key))return this.say('Need '+labels['o'+key]);
-    if(kind===52&&this.power<100)return this.say('Need 100 power');
-    this.open.add(number);this.sound(kind===51?54:1);this.say('Passage '+number+' open');
+    if(key&&!this.keys.has(key)){this.sound(2);return this.say('Need '+labels['o'+key]);}
+    if(kind===52&&this.power<100){this.sound(2);return this.say('Need 100 power');}
+    // Only the private texture table changes. A restart restores the map.
+    this.textures[slot]=kind===51?74:kind===52?78:60;
+    if(kind!==51)this.textures[left]=this.textures[right]=2;
+    this.open.add(number);
+    this.sound(kind===51?54:1);
+    this.say(kind===51?'Walk through the wall':'Passage '+number+' open');
   }
   // Distances in the AI module are axis-aligned checks, in 64ths of a tile.
   near(a,b,range){
@@ -246,8 +262,8 @@ class MazeRun {
     const speed=(keys.has('ShiftLeft')||keys.has('ShiftRight')?5:3)*dt/Math.max(1,Math.hypot(f,s));
     const dx=Math.cos(this.angle),dy=Math.sin(this.angle);
     const x=this.x+speed*(dx*f-dy*s),y=this.y+speed*(dy*f+dx*s);
-    if(this.free(x,this.y))this.x=x;
-    if(this.free(this.x,y))this.y=y;
+    if(x!==this.x)this.walk(x,this.y);
+    if(y!==this.y)this.walk(this.x,y);
     this.enemies.tick(dt);
     if(this.outcome)return;
     for(const o of this.sprites){

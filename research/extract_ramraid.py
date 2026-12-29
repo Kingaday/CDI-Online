@@ -19,6 +19,7 @@ def stage(path, raw):
         existing = path.read_bytes()
         # Allow upgrading only known previous releases of the generated atlas.
         if (path.name == 'graphics.json' and sha256(existing).hexdigest() in {
+                '9c4a815c7f9cac71dca55473be4fdade2267130e1f1c5e5431379a6d25cf6f89',
                 '872362fa4505e12d6daf7fc1ab2a1113086d96c0e8660f5ca78abe6066287842',
                 'c438efc6f927a711c9a0da99cbbe856fccb55d88039d06a40b72857876754311',
                 '2414703d556db0f2036a5a6bd37253feac467e6bc3f23eef8d73610ad7ca3ee9',

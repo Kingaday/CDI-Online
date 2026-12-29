@@ -53,7 +53,7 @@ const document={createElement(){
   })};
 }};
 const art=discArt(bank);
-assert.equal(Object.keys(bank.walls).length,29);
+assert.equal(Object.keys(bank.walls).length,33);
 assert.equal(Object.keys(bank.hud).length,22);
 for(const [w,h,b] of Object.values(bank.hud))assert.equal(atob(b).length,w*h);
 assert.equal(discArt({...bank,hud:null}).cockpit,null);
@@ -171,6 +171,59 @@ for(const [enemy,x,index] of [[16,18,21],[3002,10,12]]){
 }
 """)
 
+    def test_switches(self):
+        run_js(play_model() + """
+const assert=require('node:assert/strict');
+let count=0;
+for(const [i,level] of data.levels.entries()){
+  const bytes=originalBytes(i),before=bytes.slice();
+  for(const [x,y,kind,number,slot,left,right] of nativeTables(bytes).switches){
+    const sounds=[],g=new MazeRun(level,bytes,{},null,id=>sounds.push(id));
+    // Approach from a reachable side, with the control behind the player.
+    const side=[[0,.5],[0,-.5],[.5,0],[-.5,0]].find(([dx,dy])=>g.free(x/64+dx,y/64+dy));
+    assert.ok(side);
+    g.x=x/64+side[0];g.y=y/64+side[1];g.angle=Math.atan2(side[1],side[0]);
+    assert.equal(g.nearbySwitch().number,number);
+    const key={26:5,27:6,28:13}[kind];
+    if(key||kind===52){
+      g.power=99;
+      g.use();assert.deepEqual(sounds,[2]);assert.equal(g.open.size,0);
+      assert.equal(g.textures[slot],bytes[TEX+slot]);
+      if(key)g.keys.add(key);else g.power=100;
+    }
+    g.use();assert.deepEqual([...g.open],[number]);
+    assert.equal(g.textures[slot],kind===51?74:kind===52?78:60);
+    assert.equal(sounds.at(-1),kind===51?54:1);
+    if(key)assert.ok(g.keys.has(key));
+    if(kind===52)assert.equal(g.power,100);
+    if(kind!==51){assert.equal(g.textures[left],2);assert.equal(g.textures[right],2);}
+    const n=sounds.length;g.use();assert.equal(sounds.length,n);
+    let unlocked=0;
+    for(let v=0;v<256;v++)for(let u=0;u<256;u++){
+      if(movement(bytes,u,v)!==2)continue;
+      const match=bytes[NAV+(v>>2)*64+(u>>2)]===number;
+      assert.equal(g.free(u/4,v/4),match);
+      if(match)unlocked++;
+    }
+    assert.ok(unlocked);count++;
+  }
+  assert.deepEqual(bytes,before);
+}
+assert.equal(count,30);
+const p=blank();
+edit(p,'wall',[1,8],[63,8]);edit(p,'d51',null,[9.5,8]);
+const b=exportMap(p).bytes,g=new MazeRun(p,b,{});
+g.x=9.5;g.y=7;g.angle=Math.PI/2;
+g.use();assert.equal(g.open.size,0);
+assert.ok(!g.clear(g,{x:9.5,y:9}));
+g.y+=1/64;g.use();
+assert.equal(g.ray(0,1,g.x,g.y,true).material,74);
+assert.ok(g.clear(g,{x:9.5,y:9}));
+for(let i=0;i<40;i++)g.tick(1/60,new Set(['KeyW']));
+assert.ok(g.y>8);
+assert.equal(new MazeRun(p,b,{}).free(9.5,8),false);
+""")
+
     def test_enemy_states(self):
         run_js(play_model() + """
 const assert=require('node:assert/strict');
@@ -261,7 +314,7 @@ edit(p,'o3006',null,[14,24],1);
 p.enemyPatrols={'14,24':[[14,24],[16,24],[14,24]]};
 const h=new MazeRun(p,exportMap(p).bytes,{});
 assert.equal(h.hasFace,false);
-h.x=14.5;h.y=21;h.angle=Math.PI/2;
+h.x=14.5;h.y=21.5;h.angle=Math.PI/2;
 h.fire();assert.ok(!h.sprites[0].gone);
 h.use();assert.equal(h.free(26,22.25),false);
 h.keys.add(5);h.use();assert.equal(h.free(26,22.25),true);

@@ -250,7 +250,7 @@ Choose **▶ Playtest** to explore the current design, including unsaved edits. 
 |---|---|
 | W / S or ↑ / ↓ | Walk forward or backward |
 | A / D, ← / →, Shift | Strafe, turn, hold to run |
-| E | Activate a nearby switch while facing it |
+| E | Activate a nearby switch in any direction |
 | 1 / 2 / 3 | Select gun, grenades or missiles |
 | Space | Shoot at the crosshair |
 | M, P, R, Esc | Toggle overhead map, pause or resume, restart, return to editor |
@@ -273,11 +273,19 @@ If controls are missing, rerun extraction and upgrade with `effects.json` and `t
 
 Try **Victory Lane** with its stationary face. Walk straight through the 16 yellow smileys until power reads 160. Stop near X = 40 and hold **Space** on the face. Expect ten gun hits, 40 rounds left and **Target reached**. Avoid firing down the lane before collecting the smileys. Existing mazes use their saved target and face setting. Drafts use 100 power and a moving face when a route is available. You can also explore a draft without a face.
 
+**Doors and switches** — Move within one tile of the centre of a switch on both axes. The **E** prompt appears even if the switch is behind you. Press **E** once. Press **M** to check the passage on the map. Amber means closed and green means open.
+
+- Regular switches open the passage assigned with **Link passage**, which may be elsewhere in the maze.
+- Blue, yellow and red switches require the matching key. Power switches require at least 100 power. You keep the key or power.
+- Purple switches (type 51) make their own wall passable. Walk through the changed surface. No separate link is needed.
+
+Switches stay open until you restart or leave the playtest. Rerun the extraction script before upgrading to include the four extra wall materials.
+
 **Enemy behaviour** — Both graphic modes use the enemy decision routines from your extracted `level02.cai`. The route overlay shows planned turns. During play, an enemy can interrupt its patrol to attack. Try a Drone patrol behind a wall, then step into view. For a ranged test, place Girl facing you down a corridor and compare with a wall across it. Press **M** to inspect positions and **R** to restart. Victory Lane has no enemies to test.
 
 Run the extraction script again before upgrading from an earlier preview to get the extra attack and death frames. The original graphics mode uses the animation selected by each enemy. The schematic view uses symbols.
 
-The preview shows all placements and uses league health and damage values. Timing, movement, line of sight, knockback, projectile collisions, sprite angles, lighting and switches (especially purple switches) remain approximate. Unrecognised wall materials use schematic artwork. Confirm final gameplay on the CD-i.
+The preview shows all placements and uses league health and damage values. Timing, movement, line of sight, knockback, projectile collisions, sprite angles, lighting and the appearance of activated passages remain approximate. Unrecognised wall materials use schematic artwork. Confirm final gameplay on the CD-i.
 
 #### Face and enemy patrols
 

@@ -1,10 +1,12 @@
 """Extract private RAM RAID files from the raw Issue 02 ISO into pi/ramraid-data."""
 import base64
+from hashlib import sha256
 import json
 from pathlib import Path
 import subprocess
 
 from pi.editor.maps import decode, payload_for
+from .graphics import graphics
 from .ramraid import folder, read, root
 
 BASE = Path(__file__).resolve().parents[1]
@@ -13,7 +15,12 @@ PI = BASE / 'pi'
 
 def stage(path, raw):
     if path.exists():
-        if path.read_bytes() != raw:
+        existing = path.read_bytes()
+        # Allow upgrading only the known first release of the generated atlas.
+        if (path.name == 'graphics.json' and sha256(existing).hexdigest() ==
+                '8481a92397d550898bf54a7ea4c2b8e97b71ea1e0f08e923d99d883039420e07'):
+            path.write_bytes(raw)
+        elif existing != raw:
             raise SystemExit(f'Existing file differs. Move it aside before extracting: {path}')
     else:
         path.write_bytes(raw)
@@ -46,6 +53,7 @@ def extract(target):
     maps = disc_maps()
     assets = folder(folder(root['game'])['assets'])
     files = {name: read(*assets[name]) for name in ('chris.fce', 'paulc.fce', 'level02.cai')}
+    files['graphics.json'] = graphics(folder(folder(root['game'])['rtfs']), files)
     try:
         files['victory.map'] = victory_lane(maps)
     except FileNotFoundError as err:
@@ -55,7 +63,7 @@ def extract(target):
     target.mkdir(exist_ok=True)
     for name, raw in (maps | files).items():
         stage(target / name, raw)
-    print('Staged Issue 02 assets and Victory Lane in', target)
+    print('Staged Issue 02 assets, browser graphics and Victory Lane in', target)
 
 
 if __name__ == '__main__':

@@ -1,4 +1,49 @@
-// Original schematic artwork. Cache small textures for the column renderer.
+// Convert column-major palette indices once per frame of artwork.
+function discTile(palette,[width,height,encoded],wall=false,flip=false){
+  const pixels=atob(encoded),tile=document.createElement('canvas');
+  tile.width=wall?64:width;tile.height=height;
+  const c=tile.getContext('2d'),image=c.createImageData(tile.width,height);
+  for(let x=0;x<tile.width;x++){
+    const column=wall?Math.min(x,63-x):flip?width-1-x:x;
+    for(let y=0;y<height;y++){
+      const index=pixels.charCodeAt(column*height+y);
+      if(!wall&&(index===0||index===255))continue;
+      const offset=4*(y*tile.width+x);
+      for(let k=0;k<3;k++)image.data[offset+k]=palette.charCodeAt(3*index+k);
+      image.data[offset+3]=255;
+    }
+  }
+  c.putImageData(image,0,0);
+  return tile;
+}
+
+function discArt(art){
+  const cache=new Map(),wallPalette=atob(art.PLT),spritePalette=atob(art.PLS);
+  return {
+    wall(id,time){
+      const frames=art.walls[id];
+      if(!frames)return;
+      const frame=Math.floor(time*6)%frames.length,key='w'+id+'/'+frame;
+      if(!cache.has(key))cache.set(key,discTile(wallPalette,[32,64,frames[frame]],true));
+      return cache.get(key);
+    },
+    sprite(g,o){
+      const id=o.id===8?g.face:o.id,frames=art.sprites[id];
+      if(!frames)return;
+      const cycle=frames[5]?Math.floor(g.time*7)%8:0;
+      const relative=Math.atan2(g.y-o.y,g.x-o.x)-o.angle;
+      const direction=Math.round(relative*4/Math.PI+16)%8;
+      const view=Math.min(direction,8-direction);
+      const phase=frames[cycle*5]?cycle*5:0;
+      const index=frames[phase+view]?phase+view:phase;
+      const flip=index!==phase&&direction>4,key='s'+id+'/'+index+'/'+flip;
+      if(!cache.has(key))cache.set(key,discTile(spritePalette,frames[index],false,flip));
+      return cache.get(key);
+    }
+  };
+}
+
+// Schematic fallback for older installations and objects without a disc frame.
 function playTexture(paint){
   const tile=document.createElement('canvas');
   tile.width=tile.height=64;
@@ -61,7 +106,7 @@ function playView(screen){
   function text(s,x,y,col='#efffff',size=14,align='center'){
     c.fillStyle=col;c.textAlign=align;c.font='bold '+size+'px monospace';c.fillText(s,x,y);
   }
-  function world(g){
+  function world(g,art){
     const dx=Math.cos(g.angle),dy=Math.sin(g.angle);
     c.fillStyle=background;c.fillRect(0,0,640,360);
     c.fillStyle='#387081';
@@ -69,13 +114,14 @@ function playView(screen){
     for(let x=0;x<640;x++){
       const k=(x-320)/focal,hit=g.ray(dx-dy*k,dy+dx*k);
       const kind=hit.control?.kind||(hit.gate?-1:0);
-      if(!walls.has(kind))walls.set(kind,wallTile(kind));
+      const tile=art?.wall(hit.material,g.time);
+      if(!tile&&!walls.has(kind))walls.set(kind,wallTile(kind));
       depth[x]=hit.t;
       const h=focal/Math.max(.01,hit.t);
       c.globalAlpha=1;
       c.fillStyle='#040d18';c.fillRect(x,180-h/2,1,h);
       c.globalAlpha=(hit.vertical?1:.8)/(1+.09*hit.t);
-      c.drawImage(walls.get(kind),Math.floor(hit.pos*64)&63,0,1,64,x,180-h/2,1,h);
+      c.drawImage(tile||walls.get(kind),Math.floor(hit.pos*64)&63,0,1,64,x,180-h/2,1,h);
     }
     c.globalAlpha=1;
     const visible=[];
@@ -84,20 +130,25 @@ function playView(screen){
       const a=o.x-g.x,b=o.y-g.y,z=a*dx+b*dy;
       if(z<.08)continue;
       const scale=focal/z,big=o.hostile||o.id===8;
-      const size=scale*(big ? .73 : .32),x=320+(b*dx-a*dy)*scale-size/2;
-      if(x+size>0&&x<640)visible.push({o,x,y:180+(big?0:.28)*scale-size/2,size,z});
+      let tile=art?.sprite(g,o);
+      if(!tile){
+        if(!sprites.has(o.id))sprites.set(o.id,spriteTile(o));
+        tile=sprites.get(o.id);
+      }
+      const size=scale*(big ? .73 : .32),width=size*tile.width/tile.height;
+      const x=320+(b*dx-a*dy)*scale-width/2;
+      if(x+width>0&&x<640)visible.push({tile,width,x,y:180+(big?0:.28)*scale-size/2,size,z});
     }
-    for(const {o,x,y,size,z} of visible.sort((a,b)=>b.z-a.z)){
-      if(!sprites.has(o.id))sprites.set(o.id,spriteTile(o));
+    for(const {tile,width,x,y,size,z} of visible.sort((a,b)=>b.z-a.z)){
       c.save();c.beginPath();
-      const end=Math.min(640,Math.ceil(x+size));
+      const end=Math.min(640,Math.ceil(x+width));
       for(let i=Math.max(0,Math.floor(x));i<end;){
         if(depth[i]<=z){i++;continue;}
         const start=i++;
         while(i<end&&depth[i]>z)i++;
         c.rect(start,0,i-start,360);
       }
-      c.clip();c.drawImage(sprites.get(o.id),x,y,size,size);c.restore();
+      c.clip();c.drawImage(tile,x,y,width,size);c.restore();
     }
     if(g.hurt>.55){c.fillStyle='#ff394531';c.fillRect(0,0,640,360);}
     c.fillStyle=g.flash?'#ffdc72':'#c6fff5';
@@ -123,8 +174,8 @@ function playView(screen){
     text('YOU',80,134);text('FACE',80,158,'#63ffcf');text('ENEMY',80,182,'#ff687b');
     text('ITEM',80,206,'#ffe16a');text('M · Return',554,180);
   }
-  return (g,paused,showMap)=>{
-    if(showMap)overview(g);else world(g);
+  return (g,paused,showMap,art)=>{
+    if(showMap)overview(g);else world(g,art);
     c.fillStyle='#06101de8';c.fillRect(0,0,640,30);c.fillRect(0,330,640,30);
     text('HP '+g.health,14,20,'#ff9da7',15,'left');
     text('POWER '+g.power+' / '+g.target,320,20,'#80ffe1',15);
@@ -142,9 +193,23 @@ function playView(screen){
 
 {
   const dialog=$('playtest'),screen=$('screen'),keys=new Set();
-  let run,start,render,frame,last,paused,showMap;
+  let run,start,render,frame,last,paused,showMap,disc;
+  const graphicsButton=$('play-graphics');
+  let original=false;
+  function setGraphics(enabled){
+    original=enabled;
+    graphicsButton.hidden=!disc;
+    graphicsButton.textContent=original?'Use schematic (G)':'Use original (G)';
+    $('play-art').textContent=original?'Issue 02 graphics':'Schematic graphics';
+  }
+  function toggleGraphics(){
+    if(!disc)return;
+    setGraphics(!original);
+    screen.focus();draw();
+  }
+  graphicsButton.onclick=toggleGraphics;
   function draw(){
-    render(run,paused,showMap);
+    render(run,paused,showMap,original?disc:null);
   }
   function animate(now){
     if(!dialog.open)return;
@@ -174,7 +239,12 @@ function playView(screen){
       if(!project.objects.some(o=>o[0]===1))throw Error('Place a player start first.');
       const routes=await request('/patrol','POST',bytes);
       start=()=>new MazeRun(project,bytes,routes,slot);
-      render??=playView(screen);
+      if(!render){
+        const graphics=await request('/graphics','GET');
+        disc=graphics?discArt(graphics):null;
+        setGraphics(!!disc);
+        render=playView(screen);
+      }
       $('play-title').textContent=project.name;
       dialog.showModal();restart();frame=requestAnimationFrame(animate);
     }catch(error){
@@ -188,10 +258,11 @@ function playView(screen){
   dialog.onclose=()=>{cancelAnimationFrame(frame);keys.clear();run=start=null;};
   dialog.onkeydown=e=>{
     if(e.ctrlKey||e.altKey||e.metaKey||!['KeyW','KeyS','KeyA','KeyD','ArrowLeft','ArrowRight',
-      'ArrowUp','ArrowDown','Space','KeyE','ShiftLeft','ShiftRight','KeyP','KeyM','KeyR'].includes(e.code))return;
+      'ArrowUp','ArrowDown','Space','KeyE','ShiftLeft','ShiftRight','KeyP','KeyM','KeyR','KeyG'].includes(e.code))return;
     if(e.code==='Space'&&e.target!==screen)return;
     e.preventDefault();
     if(e.repeat)return;
+    if(e.code==='KeyG')return toggleGraphics();
     if(e.code==='KeyR')return restart();
     if(e.code==='KeyM')return toggleMap();
     if(e.code==='KeyP'&&!run.outcome){

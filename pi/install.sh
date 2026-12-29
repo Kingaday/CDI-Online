@@ -33,6 +33,9 @@ install_gateway() {
         sudo install -d -m 755 /opt/cdi/ramraid-data
         sudo install -m 644 ramraid-data/level00[0-9].map ramraid-data/chris.fce \
             ramraid-data/paulc.fce ramraid-data/level02.cai /opt/cdi/ramraid-data/
+        if test -f ramraid-data/graphics.json; then
+            sudo install -m 644 ramraid-data/graphics.json /opt/cdi/ramraid-data/
+        fi
         if test -f ramraid-data/victory.map; then
             sudo install -m 644 ramraid-data/victory.map /opt/cdi/ramraid-data/
         fi

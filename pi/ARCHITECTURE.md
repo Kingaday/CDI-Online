@@ -141,7 +141,7 @@ opening a league design or importing a map. No extra database field is needed.
 | `editor/native.js` | Compiles native maps, including collision, visibility, switches and shared navigation directions. |
 | `editor/patrol.js` | Selects sprites, requests previews and draws patrols. |
 | `editor/play.js` | Simulates a private run using compiled collision samples, switch records and patrol traces from the read-only preview endpoint. |
-| `editor/play_view.js` | Draws the first-person view and overhead map on Canvas. Handles keyboard controls and discards the simulation on exit. |
+| `editor/play_view.js` | Fetches optional private artwork from `GET /graphics` on first playtest, caches decoded tiles and draws both views on Canvas. Handles keyboard controls and discards the simulation on exit. |
 | `editor/league.js` | Manages drafts, published designs, maze settings and player accounts. |
 
 The packaged map digests still apply to the unmodified originals. The editor runs separately
@@ -191,7 +191,7 @@ Both installers use the complete `pi/` folder. Private assets live in the option
 | `example.toml` | Copied to `/etc/cdi.toml` | Configuration template. The installed file holds actual settings. Protect any real mailbox credentials. |
 | `preflight.py` | `/opt/cdi/preflight.py` | Checks local settings, TUN, routes and the serial port. Sends modem initialization commands. Run with the service stopped. |
 | `cdi-editor.service` | `/etc/systemd/system/cdi-editor.service` | Independent LAN editor service. Loads the generated password from `/etc/cdi-editor.password` and optional address from `/etc/cdi-editor.env`. |
-| `ramraid-data/` | `/opt/cdi/ramraid-data/` | Ten original maps, two faces, AI and generated Victory Lane. Regular league slots use the first six maps. |
+| `ramraid-data/` | `/opt/cdi/ramraid-data/` | Ten original maps, two faces, AI, optional browser artwork and generated Victory Lane. Regular league slots use the first six maps. |
 | `upgrade.sh` | Installer folder only | Backs up software, settings and league data and updates the entire installation. |
 | `editor_server.py` and `editor/` | `/opt/cdi/` | LAN editor on TCP 8765, started at boot by `cdi-editor.service`. The browser compiles maps. The Pi validates them and atomically replaces files in `/var/lib/cdi/maps/`. |
 | `install.sh` | Installer folder only | Shared source checks and installation functions for the gateway, game and editor. |
@@ -231,6 +231,7 @@ Both installers use the complete `pi/` folder. Private assets live in the option
 | `research/disc.py` | Reads the Issue 02 root directory and optionally extracts `cdi_app.bin`. |
 | `research/trace.py` | Checks the executable's hash, finds byte patterns and disassembles 68000 code using Capstone. |
 | `research/ramraid.py` | Inspects the game programs and launch links on the original disc. |
+| `research/graphics.py` | Reads wall and sprite banks from the local disc and prepares indexed graphics for the LAN editor. |
 | `research/extract_ramraid.py` | Extracts game assets into `pi/ramraid-data/` and compiles Victory Lane. |
 | `research/test_webplay.py` | Checks the browser simulation with compiled editor maps and Node.js. |
 | `research/victory.js`, `research/test_native.py` | Generate Victory Lane and check the map compiler using shared `pi/editor/` resources. |

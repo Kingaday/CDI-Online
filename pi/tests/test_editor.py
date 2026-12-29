@@ -39,6 +39,13 @@ class EditorAPI:
 
 
 class EditorTests(EditorAPI, unittest.TestCase):
+    def test_graphics(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.lib = SimpleNamespace(source=Path(tmp))
+            self.assertEqual(self.api('GET', '/graphics'), (200, b'null'))
+            (Path(tmp)/'graphics.json').write_bytes(b'{"walls":{}}')
+            self.assertEqual(self.api('GET', '/graphics'), (200, b'{"walls":{}}'))
+
     def test_lan(self):
         self.lib = SimpleNamespace(page=lambda: b'editor', slots={})
         lan = dict(address='10.0.9.126/24', host='10.0.9.126:8765',
@@ -46,6 +53,7 @@ class EditorTests(EditorAPI, unittest.TestCase):
         for method in ('GET','POST','PUT','DELETE'):
             self.assertEqual(self.api(method,'/',**lan)[0],401)
         self.assertEqual(self.api('GET','/',auth='Basic wrong',**lan)[0],401)
+        self.assertEqual(self.api('GET','/graphics',**lan)[0],401)
         lan['auth'] = 'Basic ZWRpdG9yOnRlc3Q='
         self.assertEqual(self.api('GET','/',**lan),(200,b'editor'))
         self.assertEqual(self.api('PUT','/slots/101',**lan)[0],400)

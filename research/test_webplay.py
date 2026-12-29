@@ -3,11 +3,52 @@ from pathlib import Path
 import unittest
 
 from .test_native import run_js
+from .graphics import graphics
+from .ramraid import folder, read, root
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
 class PlayTests(unittest.TestCase):
+    def test_disc_art(self):
+        game = folder(root['game'])
+        assets = folder(game['assets'])
+        faces = {n: read(*assets[n]) for n in ('chris.fce', 'paulc.fce')}
+        art = graphics(folder(game['rtfs']), faces)
+        view = (ROOT / 'pi/editor/play_view.js').read_text().split('// Schematic fallback')[0]
+        run_js(view + 'const bank=' + art.decode() + ';' + """
+const assert=require('node:assert/strict');
+const document={createElement(){
+  return {getContext:()=>({
+    createImageData:(w,h)=>({data:new Uint8ClampedArray(w*h*4)}),
+    putImageData:image=>assert.ok(image.data.some(value=>value>0))
+  })};
+}};
+const art=discArt(bank);
+assert.equal(Object.keys(bank.walls).length,29);
+for(const [id,frames] of Object.entries(bank.walls)){
+  for(const [i,pixels] of frames.entries()){
+    assert.equal(atob(pixels).length,2048);
+    assert.equal(art.wall(id,(i+.1)/6).width,64);
+  }
+}
+const state={x:1,y:0,time:0,face:'Chris'};
+const token={id:8,x:0,y:0,angle:0};
+const chris=art.sprite(state,token);
+assert.equal(chris.width,32);
+state.face='Paul';
+assert.notEqual(chris,art.sprite(state,token));
+for(const id of [...Object.keys(data.groups['Enemies and hazards']),2013,2023,5,6,13,2007,2046,2048,2012]){
+  const sprite={...token,id};
+  const tile=art.sprite(state,sprite);
+  assert.ok(tile.width);
+  if([2007,2046,2048,2012].includes(id))assert.deepEqual([tile.width,tile.height],[16,32]);
+  for(const [w,h,b] of Object.values(bank.sprites[id]))assert.equal(atob(b).length,w*h);
+}
+state.time=1;
+assert.notEqual(art.sprite(state,{...token,id:2013}),art.sprite({...state,time:0},{...token,id:2013}));
+""")
+
     def test_playtest(self):
         model = (ROOT / 'pi/editor/play.js').read_text()
         lane = (ROOT / 'research/victory.js').read_text().split('console.log')[0]
@@ -18,6 +59,7 @@ const before=JSON.stringify(maze);
 const play=()=>new MazeRun(maze,result.bytes,route,{stationary:true,power:110});
 const g=play();
 assert.equal(g.ray(1,0).t,20);
+assert.equal(g.ray(1,0).material,34);
 assert.equal(g.ray(0,-1).t,2);
 for(let i=0;i<320;i++)g.tick(1/60,new Set(['KeyW']));
 assert.equal(g.power,160);

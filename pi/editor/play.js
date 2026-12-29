@@ -2,6 +2,7 @@
 class MazeRun {
   constructor(project,bytes,routes,slot){
     this.bytes=bytes;
+    this.face=data.players?.find(p=>p.id===slot?.owner_id)?.face||'Chris';
     this.target=slot?.power||100;
     this.controls=new Map();this.sliding=new Map();
     this.open=new Set();
@@ -37,7 +38,7 @@ class MazeRun {
       }
       const end=track.at(-1);
       const loop=track.length?track.findIndex(p=>samePoint(p,end)):0;
-      this.sprites.push({id,x:x/64,y:y/64,track,loop,leg:0,dist:0,
+      this.sprites.push({id,angle:(facing-1)*Math.PI/4,x:x/64,y:y/64,track,loop,leg:0,dist:0,
         hostile:Object.hasOwn(data.groups['Enemies and hazards'],id)});
     }
     this.hasFace=this.sprites.some(o=>o.id===8);
@@ -79,12 +80,12 @@ class MazeRun {
       const gate=this.gate(u,v);
       if(gate){
         const control=this.sliding.get(gate);
-        return {t,vertical,pos,gate,control};
+        return {t,vertical,pos,gate,control,material:control?materials[control.kind]:0};
       }
       if(edge>=0 && this.bytes[edge]){
         const control=this.controls.get(edge);
         if(control?.kind===51 && this.open.has(control.number))continue;
-        return {t,vertical,pos,control};
+        return {t,vertical,pos,control,material:this.bytes[TEX+this.bytes[edge]]};
       }
     }
     return {t:96,pos:0};
@@ -122,6 +123,7 @@ class MazeRun {
       if(++o.leg===o.track.length-1)o.leg=o.loop;
     }
     const a=o.track[o.leg],b=o.track[o.leg+1]||a;
+    o.angle=Math.atan2(b[1]-a[1],b[0]-a[0]);
     o.x=a[0]+(b[0]-a[0])*o.dist;o.y=a[1]+(b[1]-a[1])*o.dist;
   }
   tick(dt,keys){

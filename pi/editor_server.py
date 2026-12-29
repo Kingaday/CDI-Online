@@ -274,6 +274,9 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if self.command == 'GET' and self.path == '/':
                 return self.send(200, lib.page(), 'text/html')
+            if self.command == 'GET' and self.path == '/graphics':
+                path = lib.source / 'graphics.json'
+                return self.send(200, path.read_bytes() if path.is_file() else b'null', 'application/json')
             if self.command == 'GET' and self.path == '/players':
                 return self.send(200, json.dumps(lib.roster_page()).encode(), 'application/json')
             if self.headers.get('Origin') != 'http://' + host:

@@ -150,12 +150,13 @@ All recorded placements are shown regardless of difficulty. Purple switch behavi
 </main>
 <dialog id="playtest" aria-labelledby="play-title">
 <header><b>PLAYTEST</b><strong id="play-title"></strong>
+<button id="play-graphics" hidden>Use schematic (G)</button>
 <button id="play-map">Map (M)</button><button id="play-reset">Restart (R)</button>
 <button id="play-exit">Back to editor (Esc)</button></header>
 <canvas id="screen" width="640" height="360" tabindex="0" aria-label="First-person maze playtest"></canvas>
 <footer><span><b>W S</b> Move · <b>A D</b> Strafe · <b>← →</b> Turn · <b>Shift</b> Run</span>
 <span><b>Space</b> Fire · <b>E</b> Use switch · <b>P</b> Pause</span></footer>
-<small>Local simulation · Simplified combat and timing · All placements shown · No league changes</small>
+<small><span id="play-art"></span> · Local simulation · Simplified combat and timing · All placements shown · No league changes</small>
 </dialog>
 <script>
 const data = /*DATA*/;

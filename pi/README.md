@@ -20,7 +20,7 @@ After `Modem ready`, set the [Issue 02 profile](#version-2-profile) and [start t
 
 ## Upgrading an existing gateway
 
-Finish your call, save editor work and use a fresh copy of the complete `pi/` folder. See the [transfer commands](../README.md#updating-an-existing-pi). Include `ramraid-data/` when adding the game or Victory Lane. An upgrade without that folder keeps installed assets. Older installations need the [news settings](#usenet-settings) before upgrading.
+Finish your call, save editor work and use a fresh copy of the complete `pi/` folder. See the [transfer commands](../README.md#updating-an-existing-pi). Include `ramraid-data/` when adding the game, Victory Lane or browser graphics. An upgrade without that folder keeps installed assets. Older installations need the [news settings](#usenet-settings) before upgrading.
 
 From the copied folder, run the following as your normal login user.
 
@@ -254,9 +254,11 @@ Choose **▶ Playtest** to explore the current design, including unsaved edits. 
 | Space | Shoot at the crosshair |
 | M, P, R, Esc | Toggle overhead map, pause or resume, restart, return to editor |
 
-Try **Victory Lane** with its stationary face. Walk straight through the 16 yellow smileys until power reads 160. Stop before the green face and press **Space**. Shooting too early ends the run below target. Existing mazes use their saved target and face setting. Drafts use 100 power and a moving face when a route is available. You can also explore a draft without a face.
+Press **G** or click **Use schematic** / **Use original** to switch graphics without restarting. The footer shows the current style. **Issue 02 graphics** includes original wall textures, enemies, smileys, keys, ammunition, medikits and portraits. The face is the current maze owner's portrait. Drafts use Chris. If the switch is missing or ammunition still uses symbols in original mode, rerun [extraction](#ram-raid-downloads) on your computer, upgrade with the resulting `ramraid-data/graphics.json` and reload the editor.
 
-Use this preview to check corridors, keys, sight lines and patrols. It shows all placements with original symbols. Enemies cause contact damage, shots have unlimited ammunition and one hit clears a target. Timing, power, combat and switch behaviour (especially purple switches) are approximations. Confirm final gameplay on the CD-i.
+Try **Victory Lane** with its stationary face. Walk straight through the 16 yellow smileys until power reads 160. Stop before the face and press **Space**. Shooting too early ends the run below target. Existing mazes use their saved target and face setting. Drafts use 100 power and a moving face when a route is available. You can also explore a draft without a face.
+
+Use this preview to check corridors, keys, sight lines and patrols. It shows all placements. Unrecognised wall materials use schematic artwork. Sprite angles, animation speeds and lighting are approximate. Enemies cause contact damage, shots have unlimited ammunition and one hit clears a target. Timing, power, combat and switch behaviour (especially purple switches) are approximations. Confirm final gameplay on the CD-i.
 
 #### Face and enemy patrols
 

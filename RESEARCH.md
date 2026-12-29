@@ -591,6 +591,12 @@ visibility generation, AI behaviour and padding semantics remain uncertain.
 Victory Lane and patrol variants loaded on hardware. Other custom layouts need individual testing. The editor exports uncompressed files. The Pi compresses them
 when preparing a game download.
 
+**Browser graphics.** The Issue 02 files `game/rtfs/level02.tex` and `level02.spr` both contain `TEX` and `SPR` records. The leading `PLT` and `PLS` palettes each contain 128 RGB triples. The preview mirrors 32 bright wall columns, each with 64 samples between guard bytes. It looks up the material using the wall edge's slot at offset `0x2000`. The two banks yield 29 material IDs. The editor uses a schematic fallback for missing materials, including 66.
+
+Four remaining pickup records are in `game/rtfs/level02.aud`. At decimal offsets 36366, 37364, 38362 and 39360, the class 2 subtypes 7, 3, 1 and 2 correspond to gun ammo (2007), missiles (2046), grenades (2048) and the medikit (2012). Each record contains one 16 × 32 frame. The extractor reads only these four sprite records from the verified bank for the preview.
+
+Sprite class and subtype come from the allocation branches above. The decoder reads six-byte frame headers with height and width shift, followed by column-major indices. The preview uses up to eight cycles with five viewing angles, treating 0 and 255 as transparent. It draws the owner's 32 × 32 face with the sprite palette. The cycle timing, mirroring and lighting are approximations. The extracted `graphics.json` stays in the ignored private asset directory.
+
 The editor playtest is a local simulation. It reads compiled geometry and patrols, but its rendering, timing, damage and switch interactions are design choices. Run `python3 -m unittest research.test_webplay` with the Issue 02 ISO and Node.js 18+ to check the model against Victory Lane and a keyed passage. These tests are separate from hardware observations.
 
 Run `python3 -m unittest research.test_native` from the repository root with

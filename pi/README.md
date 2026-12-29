@@ -20,7 +20,7 @@ After `Modem ready`, set the [Issue 02 profile](#version-2-profile) and [start t
 
 ## Upgrading an existing gateway
 
-Finish your call, save editor work and use a fresh copy of the complete `pi/` folder. See the [transfer commands](../README.md#updating-an-existing-pi). Include `ramraid-data/` when adding the game, Victory Lane or browser graphics. An upgrade without that folder keeps installed assets. Older installations need the [news settings](#usenet-settings) before upgrading.
+Finish your call, save editor work and use a fresh copy of the complete `pi/` folder. See the [transfer commands](../README.md#updating-an-existing-pi). Include `ramraid-data/` when adding the game, Victory Lane, graphics or preview audio. An upgrade without that folder keeps installed assets. Older installations need the [news settings](#usenet-settings) before upgrading.
 
 From the copied folder, run the following as your normal login user.
 
@@ -200,7 +200,7 @@ The Pi collects the message locally, then opens a new verified TLS connection. `
 
 ## RAM RAID downloads
 
-On your computer, put the raw Issue 02 ISO in the project root. Run `python3 -m research.extract_ramraid` there. Python 3.9+ and Node.js 18+ are required on that computer. The script builds [Victory Lane](#victory-lane) automatically.
+On your computer, put the raw Issue 02 ISO in the project root. Run `python3 -m research.extract_ramraid` there. Python 3.9+ and Node.js 18+ are required on that computer. The script builds [Victory Lane](#victory-lane) and extracts the sound effects automatically. Install FFmpeg with libmp3lame on the extraction computer for music. No FFmpeg installation is needed on the Pi.
 
 Copy the full `pi/` folder including `ramraid-data/` to the Pi. Keep these extracted assets private. Run `sh setup.sh` for a new installation or [upgrade the existing gateway](#upgrading-an-existing-gateway). If the assets are already installed, go to [testing on the CD-i](#test-on-the-cd-i).
 
@@ -255,6 +255,10 @@ Choose **▶ Playtest** to explore the current design, including unsaved edits. 
 | M, P, R, Esc | Toggle overhead map, pause or resume, restart, return to editor |
 
 Press **G** or click **Use schematic** / **Use original** to switch graphics without restarting. The footer shows the current style. **Issue 02 graphics** includes original wall textures, enemies, smileys, keys, ammunition, medikits and portraits. The face is the current maze owner's portrait. Drafts use Chris. If the switch is missing or ammunition still uses symbols in original mode, rerun [extraction](#ram-raid-downloads) on your computer, upgrade with the resulting `ramraid-data/graphics.json` and reload the editor.
+
+**Preview audio** — Adjust **Effects** and **Music** independently. Choose **Off** to stop music. Game 1–4 and Extra 1–3 are local labels for the seven disc streams. The selected track loops. **P** and **M** suspend audio, and **Esc** stops it. The first track may take a moment to load over Wi-Fi. Some sound triggers are approximations, including enemy hits and player damage.
+
+If controls are missing, rerun extraction and upgrade with `effects.json` and `track0.mp3` through `track6.mp3` in `pi/ramraid-data/`. The browser fetches these files through the editor on your LAN.
 
 Try **Victory Lane** with its stationary face. Walk straight through the 16 yellow smileys until power reads 160. Stop before the face and press **Space**. Shooting too early ends the run below target. Existing mazes use their saved target and face setting. Drafts use 100 power and a moving face when a route is available. You can also explore a draft without a face.
 

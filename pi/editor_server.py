@@ -111,6 +111,9 @@ class Library:
         self.database = database
         originals = [(source/f'level{i:03}.map').read_bytes() for i in range(10)]
         self.originals = maps.payload_for(originals)
+        self.originals['audio'] = dict(effects=(source/'effects.json').is_file(),
+                                       tracks=[i for i in (1, 2, 3, 4, 0, 5, 6)
+                                               if (source/f'track{i}.mp3').is_file()])
         self.templates = {raw[:0x2100]:raw for raw in originals}
 
     def catalog(self, db):
@@ -252,7 +255,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(code)
         if code == 401:
             self.send_header('WWW-Authenticate', 'Basic realm="RAM RAID editor"')
-        self.send_header('Content-Type', mime+'; charset=utf-8')
+        self.send_header('Content-Type', mime if mime == 'audio/mpeg' else mime+'; charset=utf-8')
+        self.send_header('Content-Length', str(len(body)))
         self.send_header('Cache-Control', 'no-store')
         self.send_header('X-Content-Type-Options', 'nosniff')
         self.send_header('X-Frame-Options', 'DENY')
@@ -274,6 +278,11 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if self.command == 'GET' and self.path == '/':
                 return self.send(200, lib.page(), 'text/html')
+            if self.command == 'GET' and re.fullmatch(r'/audio/(effects[.]json|track[0-6][.]mp3)', self.path):
+                path = lib.source / self.path.split('/')[-1]
+                if not path.is_file():
+                    return self.send(404, b'Audio unavailable.')
+                return self.send(200, path.read_bytes(), 'audio/mpeg' if path.suffix == '.mp3' else 'application/json')
             if self.command == 'GET' and self.path == '/graphics':
                 path = lib.source / 'graphics.json'
                 return self.send(200, path.read_bytes() if path.is_file() else b'null', 'application/json')

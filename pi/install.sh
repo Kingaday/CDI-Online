@@ -1,7 +1,7 @@
 # Shared by setup.sh and upgrade.sh. Run those scripts from a normal Pi account.
 check_sources() {
     for file in network cdi.service cdi-editor.service editor/mazes.html editor/mazes.js \
-                editor/model.js editor/patrol.js editor/play.js editor/play_view.js editor/league.js editor/native.js; do
+                editor/model.js editor/patrol.js editor/play.js editor/play_view.js editor/play_audio.js editor/league.js editor/native.js; do
         test -f "$file" || { echo "Missing $file. Copy the complete pi/ folder." >&2; exit 1; }
     done
     if [ -d ramraid-data ]; then
@@ -33,6 +33,11 @@ install_gateway() {
         sudo install -d -m 755 /opt/cdi/ramraid-data
         sudo install -m 644 ramraid-data/level00[0-9].map ramraid-data/chris.fce \
             ramraid-data/paulc.fce ramraid-data/level02.cai /opt/cdi/ramraid-data/
+        for file in ramraid-data/effects.json ramraid-data/track[0-6].mp3; do
+            if test -f "$file"; then
+                sudo install -m 644 "$file" /opt/cdi/ramraid-data/
+            fi
+        done
         if test -f ramraid-data/graphics.json; then
             sudo install -m 644 ramraid-data/graphics.json /opt/cdi/ramraid-data/
         fi

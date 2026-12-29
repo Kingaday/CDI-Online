@@ -193,7 +193,7 @@ function playView(screen){
 
 {
   const dialog=$('playtest'),screen=$('screen'),keys=new Set();
-  let run,start,render,frame,last,paused,showMap,disc;
+  let run,start,render,frame,last,paused,showMap,disc,audio;
   const graphicsButton=$('play-graphics');
   let original=false;
   function setGraphics(enabled){
@@ -209,6 +209,7 @@ function playView(screen){
   }
   graphicsButton.onclick=toggleGraphics;
   function draw(){
+    audio?.sync(paused||showMap,!!run.outcome);
     render(run,paused,showMap,original?disc:null);
   }
   function animate(now){
@@ -223,6 +224,7 @@ function playView(screen){
     frame=requestAnimationFrame(animate);
   }
   function restart(){
+    audio?.restart();
     run=start();keys.clear();paused=showMap=false;
     last=performance.now();screen.focus();draw();
   }
@@ -237,8 +239,9 @@ function playView(screen){
       const project=clone(map),slot=slots[current];
       const {bytes}=exportMap(project);
       if(!project.objects.some(o=>o[0]===1))throw Error('Place a player start first.');
+      audio=playAudio(data.audio);
       const routes=await request('/patrol','POST',bytes);
-      start=()=>new MazeRun(project,bytes,routes,slot);
+      start=()=>new MazeRun(project,bytes,routes,slot,audio?.sound);
       if(!render){
         const graphics=await request('/graphics','GET');
         disc=graphics?discArt(graphics):null;
@@ -246,8 +249,9 @@ function playView(screen){
         render=playView(screen);
       }
       $('play-title').textContent=project.name;
-      dialog.showModal();restart();frame=requestAnimationFrame(animate);
+      dialog.showModal();restart();audio?.start();frame=requestAnimationFrame(animate);
     }catch(error){
+      audio?.close();audio=null;
       if(dialog.open)dialog.close();
       $('play-error').textContent=error.message;
     }finally{$('play').disabled=false;}
@@ -255,8 +259,12 @@ function playView(screen){
   $('play-reset').onclick=restart;
   $('play-map').onclick=toggleMap;
   $('play-exit').onclick=()=>dialog.close();
-  dialog.onclose=()=>{cancelAnimationFrame(frame);keys.clear();run=start=null;};
+  dialog.onclose=()=>{
+    cancelAnimationFrame(frame);keys.clear();run=start=null;
+    audio?.close();audio=null;
+  };
   dialog.onkeydown=e=>{
+    if(e.target.tagName==='SELECT'||e.target.tagName==='INPUT')return;
     if(e.ctrlKey||e.altKey||e.metaKey||!['KeyW','KeyS','KeyA','KeyD','ArrowLeft','ArrowRight',
       'ArrowUp','ArrowDown','Space','KeyE','ShiftLeft','ShiftRight','KeyP','KeyM','KeyR','KeyG'].includes(e.code))return;
     if(e.code==='Space'&&e.target!==screen)return;

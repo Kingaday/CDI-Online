@@ -591,6 +591,10 @@ visibility generation, AI behaviour and padding semantics remain uncertain.
 Victory Lane and patrol variants loaded on hardware. Other custom layouts need individual testing. The editor exports uncompressed files. The Pi compresses them
 when preparing a game download.
 
+**Browser audio.** In Issue 02, `level02.aud` contains 55 consecutive `SND` records at decimal offset 40358. The loader at `cdi_game 0x89ac` reads a big-endian count of 128-byte groups and the coding byte. The preview decodes mono 4-bit ADPCM at 18,900 Hz except effect 3 at 37,800 Hz. The gun uses effect 3 at `0x2264`. Switches use 1 or 54 at `0x2f86–0x2fc2`. The AI module calls through offset 0x0c with effects 35 and 36 for power pickups and 45 for the face. The browser simplifies other combat cues.
+
+The raw sectors of `music.rtf` carry five MPEG streams on channels 0–4. `music2.rtf` has two more. Audio sectors contain 2,304-byte MPEG packs starting at sector offset 24. They carry stereo 44.1 kHz MPEG Layer II audio. The private extractor converts them to MP3 for browser playback. Game 1–4 correspond to channels 1–4 in the first file. Extra 1–3 cover its channel 0 and the second file. Track selection and looping are preview choices.
+
 **Browser graphics.** The Issue 02 files `game/rtfs/level02.tex` and `level02.spr` both contain `TEX` and `SPR` records. The leading `PLT` and `PLS` palettes each contain 128 RGB triples. The preview mirrors 32 bright wall columns, each with 64 samples between guard bytes. It looks up the material using the wall edge's slot at offset `0x2000`. The two banks yield 29 material IDs. The editor uses a schematic fallback for missing materials, including 66.
 
 Four remaining pickup records are in `game/rtfs/level02.aud`. At decimal offsets 36366, 37364, 38362 and 39360, the class 2 subtypes 7, 3, 1 and 2 correspond to gun ammo (2007), missiles (2046), grenades (2048) and the medikit (2012). Each record contains one 16 × 32 frame. The extractor reads only these four sprite records from the verified bank for the preview.

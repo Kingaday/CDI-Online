@@ -1,6 +1,7 @@
 // A local first-person inspection of a compiled map. No league writes.
 class MazeRun {
-  constructor(project,bytes,routes,slot){
+  constructor(project,bytes,routes,slot,sound=()=>{}){
+    this.sound=sound;
     this.bytes=bytes;
     this.face=data.players?.find(p=>p.id===slot?.owner_id)?.face||'Chris';
     this.target=slot?.power||100;
@@ -98,11 +99,11 @@ class MazeRun {
     const key={26:5,27:6,28:13}[kind];
     if(key && !this.keys.has(key))return this.say('Need '+labels['o'+key]);
     if(kind===52&&this.power<100)return this.say('Need 100 power');
-    this.open.add(number);this.say('Passage '+number+' open');
+    this.open.add(number);this.sound(kind===51?54:1);this.say('Passage '+number+' open');
   }
   fire(){
     if(this.cooldown>0||this.outcome)return;
-    this.cooldown=.22;this.flash=.08;
+    this.cooldown=.22;this.flash=.08;this.sound(3);
     const dx=Math.cos(this.angle),dy=Math.sin(this.angle);
     let limit=this.ray(dx,dy).t, hit;
     for(const o of this.sprites){
@@ -112,6 +113,7 @@ class MazeRun {
     }
     if(!hit)return;
     hit.gone=true;
+    this.sound(hit.id===8?45:9);
     if(hit.id===8)this.outcome=this.power>=this.target?'Target reached':'Below target';
     else this.say(labels['o'+hit.id]+' cleared');
   }
@@ -144,7 +146,7 @@ class MazeRun {
       if(Math.hypot(o.x-this.x,o.y-this.y)>.48||o.id===8)continue;
       if(o.hostile){
         if(!this.hurt){
-          this.health=Math.max(0,this.health-10);this.hurt=.8;
+          this.health=Math.max(0,this.health-10);this.hurt=.8;this.sound(7);
           if(o.id===3001)o.gone=true;
           if(!this.health){this.outcome='Out of health';return;}
         }
@@ -155,6 +157,8 @@ class MazeRun {
       else if(o.id===2023)this.power=Math.max(0,this.power-10);
       else if(o.id===2012)this.health=Math.min(100,this.health+25);
       else if([5,6,13].includes(o.id))this.keys.add(o.id);
+      // Class 1 and 2 pickup callbacks in level02.cai.
+      this.sound(({2013:35,2023:36,5:33,6:33,13:33,2007:29,2046:31,2048:27,2012:53})[o.id]);
       this.say(labels['o'+o.id]);
     }
     if(keys.has('Space'))this.fire();

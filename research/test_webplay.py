@@ -1,15 +1,34 @@
 """Exercise the browser playtest against native editor output (Issue 02 + Node)."""
+import base64
+from io import BytesIO
+import json
 from pathlib import Path
+import wave
 import unittest
 
 from .test_native import run_js
 from .graphics import graphics
+from .audio import effects, tracks
 from .ramraid import folder, read, root
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
 class PlayTests(unittest.TestCase):
+    def test_disc_audio(self):
+        rtfs = folder(folder(root['game'])['rtfs'])
+        bank = json.loads(effects(read(*rtfs['level02.aud'])))
+        self.assertEqual(len(bank), 55)
+        for index, encoded in enumerate(bank):
+            with wave.open(BytesIO(base64.b64decode(encoded))) as wav:
+                self.assertEqual(wav.getframerate(), 37800 if index == 3 else 18900)
+                self.assertEqual(wav.getnchannels(), 1)
+                self.assertEqual(wav.getsampwidth(), 2)
+                self.assertGreater(wav.getnframes(), 0)
+                self.assertEqual(wav.getnframes() % (18*224), 0)
+        for name, sizes in [('music.rtf', [905, 3676, 4087, 3165, 3489]), ('music2.rtf', [362, 71])]:
+            self.assertEqual([len(t) for t in tracks(rtfs[name], len(sizes))], [n*2304 for n in sizes])
+
     def test_disc_art(self):
         game = folder(root['game'])
         assets = folder(game['assets'])
@@ -56,7 +75,8 @@ assert.notEqual(art.sprite(state,{...token,id:2013}),art.sprite({...state,time:0
 const assert=require('node:assert/strict');
 const route={face:[[42,32],[42,33],[42,31],[42,32]]};
 const before=JSON.stringify(maze);
-const play=()=>new MazeRun(maze,result.bytes,route,{stationary:true,power:110});
+const sounds=[];
+const play=()=>new MazeRun(maze,result.bytes,route,{stationary:true,power:110},id=>sounds.push(id));
 const g=play();
 assert.equal(g.ray(1,0).t,20);
 assert.equal(g.ray(1,0).material,34);
@@ -66,6 +86,7 @@ assert.equal(g.power,160);
 assert.equal(g.sprites.find(o=>o.id===8).y,32);
 g.fire();
 assert.equal(g.outcome,'Target reached');
+assert.deepEqual(sounds,[...Array(16).fill(35),3,45]);
 assert.equal(JSON.stringify(maze),before);
 const early=play();
 early.fire();

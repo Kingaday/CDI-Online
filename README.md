@@ -46,13 +46,13 @@ On the [project page](https://github.com/Kingaday/CDI-Online-Pi), choose **Code 
 
 **For web, news and email only**, skip to [step 4](#4-copy-and-install). You can add RAM RAID later.
 
-**For RAM RAID and the maze editor**, put one raw Issue 02 image beside this README. Its filename must start with `CD-Online - Issue 02` and end in `.iso`. Install Python 3.9+ and Node.js 18+ on the computer doing the extraction. Run this from the project root.
+**For RAM RAID and the maze editor**, put one raw Issue 02 image beside this README. Its filename must start with `CD-Online - Issue 02` and end in `.iso`. Install Python 3.9+ and Node.js 18+ on the computer doing the extraction. For browser music, also install FFmpeg with libmp3lame on that computer (on macOS, `brew install ffmpeg`). Effects work without FFmpeg. Run this from the project root.
 
 ```sh
 python3 -m research.extract_ramraid
 ```
 
-Windows users can substitute `py -3` for `python3`. The script puts ten disc maps, two faces, the AI file and browser artwork (`graphics.json`) in **`pi/ramraid-data/`**. It also builds **`victory.map`**, an easy league maze with a stationary target. Check for `level000.map` through `level009.map` and `victory.map`. Keep the files private. Only the `pi/` folder goes to the Pi. The Pi itself needs no Node.js installation.
+Windows users can substitute `py -3` for `python3`. The script puts ten disc maps, two faces, the AI file and browser artwork (`graphics.json`) in **`pi/ramraid-data/`**. It also creates `effects.json`, optional `track0.mp3` through `track6.mp3` and **`victory.map`**, an easy league maze with a stationary target. Check for `level000.map` through `level009.map` and `victory.map`. Keep the files private. Only the `pi/` folder goes to the Pi. The Pi itself needs no Node.js installation.
 
 ## 4. Copy and install
 
@@ -154,7 +154,7 @@ sudo cat /etc/cdi-editor.password
 
 From a browser on the same trusted network, open `http://10.0.9.126:8765/` using your Pi's address. Sign in as **`editor`**. HTTP is unencrypted. Keep this port off the Internet.
 
-**Playtest before publishing** — Open a maze or draft and click **▶ Playtest**. Walk with **W/S**, turn with **←/→** and fire with **Space**. Press **G** to switch between original and schematic graphics during play. **Esc** returns to your edits. No dial-in, save or league challenge is needed. [Controls and simulation limits](pi/README.md#browser-playtest)
+**Playtest before publishing** — Open a maze or draft and click **▶ Playtest**. Walk with **W/S**, turn with **←/→** and fire with **Space**. Press **G** to switch between original and schematic graphics during play. Use the controls below the preview to select a music track and adjust effects and music separately. **Esc** returns to your edits. No dial-in, save or league challenge is needed. [Controls and simulation limits](pi/README.md#browser-playtest)
 
 **Try the patrol editor** — Open **Digital Fortress** and select **Drone · 39, 30** under **Patrols**. Choose **Find selected** to zoom to the Drone. The gold arrows show its route. Turn off **Show all** to hide the other paths. [Draw and test a custom route](pi/README.md#face-and-enemy-patrols)
 
@@ -179,7 +179,7 @@ For a quick demo, open **Victory Lane** in the league list. Choose **Add as new 
 
 **First upgrade to unique ownership** — If several players have the same maze, the latest winner keeps it. Without a winner, an existing human owner takes priority over a computer. The Pi retires extra copies and recalculates power. Keep the automatic backup for [rollback](pi/README.md#rollback).
 
-Finish the CD-i call and save any editor changes. Use `upgrade.sh` for the gateway, mail, news, RAM RAID and the LAN editor. The script keeps your settings, league, published maps and editor password. If your Pi already has `victory.map` and `graphics.json` with the other game files, you can skip extraction. To add or update the original artwork (including ammunition and medikits), rerun `python3 -m research.extract_ramraid` before copying `pi/`. To add them, follow [step 3](#3-prepare-the-files-on-your-computer) first.
+Finish the CD-i call and save any editor changes. Use `upgrade.sh` for the gateway, mail, news, RAM RAID and the LAN editor. The script keeps your settings, league, published maps and editor password. If all desired game files are already installed, you can skip extraction. To add or update the original artwork, effects or music, rerun `python3 -m research.extract_ramraid` before copying `pi/`. To add them, follow [step 3](#3-prepare-the-files-on-your-computer) first.
 
 **On your computer**, run these commands from the project root. Replace the login and IP address with yours. Each transfer uses a new directory so old source files cannot get mixed in.
 

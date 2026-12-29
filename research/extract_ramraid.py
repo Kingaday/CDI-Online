@@ -7,6 +7,7 @@ import subprocess
 
 from pi.editor.maps import decode, payload_for
 from .graphics import graphics
+from .audio import extract_audio
 from .ramraid import folder, read, root
 
 BASE = Path(__file__).resolve().parents[1]
@@ -53,7 +54,8 @@ def extract(target):
     maps = disc_maps()
     assets = folder(folder(root['game'])['assets'])
     files = {name: read(*assets[name]) for name in ('chris.fce', 'paulc.fce', 'level02.cai')}
-    files['graphics.json'] = graphics(folder(folder(root['game'])['rtfs']), files)
+    rtfs = folder(folder(root['game'])['rtfs'])
+    files['graphics.json'] = graphics(rtfs, files)
     try:
         files['victory.map'] = victory_lane(maps)
     except FileNotFoundError as err:
@@ -63,6 +65,7 @@ def extract(target):
     target.mkdir(exist_ok=True)
     for name, raw in (maps | files).items():
         stage(target / name, raw)
+    extract_audio(rtfs, target, stage)
     print('Staged Issue 02 assets, browser graphics and Victory Lane in', target)
 
 

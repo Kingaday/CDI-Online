@@ -13,10 +13,11 @@ import dial
 import ramraid
 
 DATABASE = Path('/var/lib/cdi/ramraid.db')
+EDITS = DATABASE.parent / 'maps'
 ORIGIN = 'http://10.77.0.1'
 HOME = f'<a href="{ORIGIN}/ram.htm">RAM RAID home</a>'
 TABLE = f'<a href="{ORIGIN}/maze/table.htm">League table</a>'
-ROUTES = {'/maze/preview.htm', '/maze/raid.htm', '/maze/table.htm', '/maze/raider.htm', '/maze/register.htm'}
+ROUTES = {'/maze/raid.htm', '/maze/table.htm', '/maze/raider.htm', '/maze/register.htm'}
 # Layout numbers are disc indices. Many owned mazes can use the same layout.
 LAYOUTS = ('Silicon Valley', 'Digital Fortress', 'Memory Bank',
            'Data Prison', 'Circuit Breaker', 'System Failure')
@@ -41,6 +42,7 @@ def initialize(db):
     if version == 2:
         # Keep Phase 5C test selections separate. None can award a maze.
         db.execute('ALTER TABLE challenges RENAME TO unranked_challenges')
+    # Keep the rehearsal column for existing databases. Legacy tests cannot start or score.
     if version < 3:
         db.execute("""CREATE TABLE challenges (
             id INTEGER PRIMARY KEY, player TEXT NOT NULL REFERENCES players(id),
@@ -160,8 +162,8 @@ def table(db, number, me):
                 '</pre>* Computer / &gt; You<p>' + ' | '.join(links))
 
 
-def slot(layout, rehearsal):
-    return 100 if rehearsal or layout == VICTORY else 101 + layout
+def slot(layout):
+    return 100 if layout == VICTORY else 101 + layout
 
 
 def next_stamp(db, player, owner, initial):
@@ -188,8 +190,6 @@ def settle(db, row, score):
     required = max(100, row['target'])
     won = score >= required
     award = row['target'] if won else 0
-    if row['rehearsal']:
-        db.execute('SAVEPOINT preview')
     if won:
         changed = db.execute("""UPDATE mazes SET owner=? WHERE id=? AND owner=?
                                 AND layout=? AND power=?""",
@@ -198,25 +198,19 @@ def settle(db, row, score):
             raise sqlite3.IntegrityError('Maze changed')
     after = standing(db, row['player'])
     opponent = standing(db, row['owner'])
-    if row['rehearsal']:
-        db.execute('ROLLBACK TO preview')
-        db.execute('RELEASE preview')
     db.execute("""UPDATE challenges SET reported=CURRENT_TIMESTAMP, score=?, awarded=?
-                  WHERE id=?""", (score, 0 if row['rehearsal'] else award, row['id']))
+                  WHERE id=?""", (score, award, row['id']))
     title = 'Maze conquered!' if won else 'Power too low'
-    note = ''
-    if row['rehearsal']:
-        title = 'Rehearsal: ' + title
-        note = '<br>Preview only. No transfer.'
     return page(title, f'{escape(row["title"])}<br>Power rating {score} / Need {required}'
                 f'<br>League gain +{award}<p>{escape(before["name"])}: {before["power"]} to {after["power"]}'
                 f'<br>Rank {before["place"]} to {after["place"]}'
                 f'<br>{escape(defender["name"])}: {defender["power"]} to {opponent["power"]}'
-                f'{note}<p>{TABLE}')
+                f'<p>{TABLE}')
 
 
 class Session:
-    def __init__(self, path=DATABASE, layouts=None, victory=False):
+    def __init__(self, path=DATABASE, layouts=None, victory=False, edits=None):
+        self.edits = edits
         self.victory = victory
         self.layouts = layouts or {}
         self.path = path
@@ -257,7 +251,7 @@ class Session:
         db.execute('INSERT INTO mazes(owner,layout,power) VALUES (?,0,100)', (rid,))
         return page('Welcome, ' + name, f'Raider {rid}<br>Silicon Valley / 100 power<p>{TABLE}')
 
-    def challenge(self, db, me, selection, rehearsal=False):
+    def challenge(self, db, me, selection):
         # Bind the link to this call, the displayed owner and the exact holding.
         parts = selection.split('-')
         if (not me or len(parts) != 3 or parts[2] != self.token
@@ -269,9 +263,7 @@ class Session:
                          (parts[1], parts[0], me['id'])).fetchone()
         if not row or not self.available(row['layout']):
             return page('Maze unavailable', TABLE)
-        if rehearsal and (not self.victory or row["layout"] == VICTORY):
-            return page('Victory Lane unavailable', TABLE)
-        number = slot(row['layout'], rehearsal)
+        number = slot(row['layout'])
         stamp = next_stamp(db, me['id'], row['owner'], me['power'])
         if stamp is None:
             return page('No challenge codes left', TABLE)
@@ -279,25 +271,15 @@ class Session:
         ticket = secrets.token_hex(16)
         db.execute("""INSERT INTO challenges
                       (ticket,player,owner,maze,layout,target,initial,stamp,rehearsal)
-                      VALUES (?,?,?,?,?,?,?,?,?)""",
+                      VALUES (?,?,?,?,?,?,?,?,0)""",
                    (ticket, me['id'], row['owner'], row['id'], row['layout'], row['power'],
-                    me['power'], stamp, rehearsal))
+                    me['power'], stamp))
         dial.arm_redial(ticket)
         dial.event('RAM RAID challenge armed', f'{number:04}', row['title'])
-        alternative = ''
-        action = 'Start Raid'
-        rules = 'Win to take this maze.'
-        if rehearsal:
-            action = 'Start Victory Lane'
-            rules = 'Rehearsal only. No transfer.'
-        elif row['layout'] == VICTORY:
-            rules = 'Ranked game. Win to take Victory Lane.'
-        elif self.victory:
-            alternative = f'<a href="{ORIGIN}/maze/preview.htm?id={selection}">Rehearse on Victory Lane</a><br>'
         return (f'<html><title>RAM RAID</title><body><center><b>{escape(row["title"])}</b><br>'
                 f'Owner {escape(row["name"])}<br>Need {max(100,row["power"])} / League {me["power"]}'
-                f'<br>{rules}<p><a href="file:/cgi-bin/script1?{arg}">{action}</a><br>'
-                f'Start now. The game will redial.<p>{alternative}'
+                f'<br>Win to take this maze.<p><a href="file:/cgi-bin/script1?{arg}">Start Raid</a><br>'
+                'Start now. The game will redial.<p>'
                 f'<a href="{ORIGIN}/maze/cancel.htm">Cancel</a></center></body></html>\r\n').encode('ascii')
 
     def start(self, ticket, server, directory=ramraid.ASSETS):
@@ -307,17 +289,27 @@ class Session:
                                 FROM challenges c JOIN players p ON c.player=p.id
                                 JOIN players o ON c.owner=o.id
                                 JOIN active_mazes m ON m.id=c.maze AND m.owner=c.owner AND m.layout=c.layout
-                                WHERE ticket=? AND started IS NULL AND m.power=c.target
+                                WHERE ticket=? AND started IS NULL AND m.power=c.target AND c.rehearsal=0
                                 AND c.id=(SELECT max(id) FROM challenges WHERE player=c.player)""", (ticket,)).fetchone()
             if not row or not self.available(row['layout']):
                 raise ValueError('RAM RAID challenge expired or unavailable')
-            number = slot(row['layout'], row['rehearsal'])
+            number = slot(row['layout'])
             if number == 100:
                 if not self.victory or not (directory / 'victory.map').is_file():
                     raise ValueError('Victory Lane unavailable')
                 selected = ramraid.load(directory)
             else:
                 selected = ramraid.load(directory, challenge=row, maps=self.layouts)
+            # Snapshot the published map at redial for the duration of this game.
+            if self.edits:
+                name = 'victory.map' if number == 100 else f'level{row["layout"]:03}.map'
+                try:
+                    raw = (self.edits / name).read_bytes()
+                except FileNotFoundError:
+                    pass
+                else:
+                    selected[f'map {number:04}'] = ramraid.encode_map(raw)
+                    dial.event('RAM RAID custom layout', name)
             db.execute('UPDATE challenges SET started=CURRENT_TIMESTAMP WHERE ticket=?', (ticket,))
         server.assets = selected
         server.owners = {b'cdo' + row['owner'].encode('ascii')}
@@ -333,7 +325,7 @@ class Session:
                 row = db.execute("""SELECT c.*, maps.title FROM challenges c
                     JOIN players p ON p.id=c.player JOIN maps ON maps.layout=c.layout
                     WHERE p.subscriber=? AND c.player=? AND c.owner=? AND c.initial=?
-                      AND c.stamp=? AND c.started IS NOT NULL""",
+                      AND c.stamp=? AND c.started IS NOT NULL AND c.rehearsal=0""",
                     (self.key, player, owner, int(query[28:35]), query[:6])).fetchone()
                 if not row:
                     return page('Unmatched report', 'No league change.<p>'+TABLE)
@@ -349,8 +341,7 @@ class Session:
                     return page('Challenge expired', 'No league change.<p>'+TABLE)
                 score = int(query[25:28])
                 receipt = settle(db, row, score)
-            outcome = 'rehearsal' if row['rehearsal'] else (
-                'maze transferred' if score >= max(100, row['target']) else 'below target')
+            outcome = 'maze transferred' if score >= max(100, row['target']) else 'below target'
             dial.event('RAM RAID league', outcome)
             return receipt
         except sqlite3.Error as err:
@@ -374,8 +365,8 @@ class Session:
             return table(db, number, me['id'] if me else None)
         if route == '/maze/raider.htm':
             return profile(db, params.get('id', [''])[0], me, self.available, self.token)
-        if route in ('/maze/raid.htm', '/maze/preview.htm'):
-            return self.challenge(db, me, params.get('id', [''])[0], route == '/maze/preview.htm')
+        if route == '/maze/raid.htm':
+            return self.challenge(db, me, params.get('id', [''])[0])
         if me:
             panel = (f'<b>{escape(me["name"])}</b> / {me["id"]}<br>'
                      f'Rank {me["place"]} / Power {me["power"]}<br>'

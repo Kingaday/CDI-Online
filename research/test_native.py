@@ -7,7 +7,7 @@ import unittest
 
 from .mazes import decode, disc_data
 
-HERE = Path(__file__).parent
+HERE = Path(__file__).resolve().parents[1] / 'pi' / 'editor'
 
 
 def run_js(source):

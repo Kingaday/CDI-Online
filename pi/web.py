@@ -182,9 +182,6 @@ def ramraid_report(route, query, session=None):
     if rating and session is not None and query[8] == 'r':
         return session.report(query)
     message = 'Power rating ' + rating if rating else 'No recognised power rating.'
-    if rating and (query[8:13], query[16:21], query[28:35]) == ('aa001', 'aa002', '0000500'):
-        message += '<br>Player aa001 / Owner aa002<br>InitPower 0000500'
-        dial.event('RAM RAID power test report fields matched')
     return (f'<html><title>RAM RAID Report</title><body><center>'
             f'<b>RAM RAID Report</b><p>{message}<br>Local test only. No score saved.<p>'
             '<a href="http://10.77.0.1/ram.htm">Back to RAM RAID</a>'
@@ -453,14 +450,11 @@ class Web(http.server.BaseHTTPRequestHandler):
                 dial.event('RAM RAID could not arm redial. Check /run/cdi-ramraid')
                 self.send_error(503)
                 return
-            experiment = self.server.game_ready and self.server.victory
-            arg = ramraid.POWER_TEST if experiment else ramraid.ORIGINAL_LAUNCH
-            kind, body = 'text/html', RAMRAID_LAUNCH % arg
+            kind, body = 'text/html', RAMRAID_LAUNCH % ramraid.ORIGINAL_LAUNCH
             if not self.server.game_ready:
                 body = body.replace(b'Maze 0100 - Practice Arena.', b'Redial test only. Map data unavailable.')
-            elif experiment:
-                body = body.replace(b'Practice Arena.', b'Victory Lane.<br>Power test 05 / 0000500')
-                dial.event('RAM RAID Victory Lane power test 05 / 0000500')
+            elif self.server.victory:
+                body = body.replace(b'Practice Arena.', b'Victory Lane.')
         elif local and route in ('/cgi-bin/gamend.pl', '/cgi-bin/maze/endgame.pl'):
             kind, body = 'text/html', ramraid_report(route, self.path.partition('?')[2], self.server.league)
         elif local and (route in ('/maze/homepage', '/maze/homepage.html', '/ram.htm', '/maze/cancel.htm')

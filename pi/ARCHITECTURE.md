@@ -1,11 +1,11 @@
 # CD-Online Issue 02 on a Raspberry Pi 3 B+
 
-The Pi acts as the player's private dial-up provider. It answers the call, completes the login prompts, and provides local DNS, web, mail and Usenet services. The CD-i still runs its own 1996 TCP/IP stack and browser. The Pi makes separate Internet requests when a service needs them. Use a private, isolated modem pair because the gateway accepts any local credentials. No disc patch or public telephone connection is required.
+The Pi acts as the player's private dial-up provider. It answers the call, completes the login prompts, and provides local DNS, web, mail and Usenet services. The CD-i still runs its own 1996 TCP/IP stack and browser. The Pi makes separate Internet requests when a service needs them. Use a private, isolated modem pair because the gateway accepts any modem and local POP3 credentials. No disc patch or public telephone connection is required.
 
 ## End-to-end map
 
 ```text
-Philips CD-i · Issue 02 · browser, mail and news clients
+Philips CD-i · Issue 02 · browser, mail, news and RAM RAID
 10.77.0.2
     ↕ serial
 Philips CD-i modem
@@ -31,15 +31,16 @@ Dell / Lenovo RD02-D400 USB voice modem
                            ↕ Ethernet or Wi-Fi
          FrogFind · direct sites · Usenet · optional mailbox
 
-Mac ── SSH / SCP over the home LAN ──→ Pi at its LAN IP
+Computer ── SSH / SCP ──→ Pi LAN address for installation
+Browser  ── HTTP 8765 ──→ cdi-editor.service ──→ /var/lib/cdi/maps/
 ```
 
-The Mac is the development and administration machine. It can be turned off while the CD-i is online. The LAN address can change with DHCP. On the player, use **10.77.0.1**, the Pi's address inside the private modem connection.
+The computer is used for installation, administration and map editing. It can be turned off while the CD-i is online. The LAN address can change with DHCP. On the player, use **10.77.0.1**, the Pi's address inside the private modem connection.
 
 ## Follow one call
 
 1. **Start the service.** Linux's service manager, systemd, reads `cdi.service`. It runs `network up` with root privileges to create the virtual IP interface and install a dedicated nftables table. The `cdi` account owns the interface and has access to the serial port through the `dialout` group.
-2. **Prepare the listeners.** The service runs `/usr/bin/python3 -u /opt/cdi/gateway.py /etc/cdi.toml` as `cdi`. The process starts DNS, POP3, NNTP and HTTP listeners in background threads. It then calls `dial.call()` on the main thread. Setting `mail.smtp_host` enables SMTP when the sender address and provider password pass configuration checks. Invalid SMTP settings stop startup. All services share one process and configuration.
+2. **Prepare the listeners.** The service runs `/usr/bin/python3 -u /opt/cdi/gateway.py /etc/cdi.toml` as `cdi`. The process starts DNS, POP3, NNTP and HTTP listeners in background threads. It then calls `dial.call()` on the main thread. Setting `mail.smtp_host` enables SMTP when the sender address and provider password pass configuration checks. Invalid SMTP settings stop startup. With verified game assets, it also starts the RAM RAID UDP listener. The map editor runs in a separate process and can stay online between calls.
 3. **Present a telephone line.** The inducer supplies the private loop. The Pi initializes the modem using AT commands. In voice mode, `tone.listen()` sends a dial tone and waits for the modem to report the first keypad digit. The Pi returns to data mode, waits eight seconds by default to allow dialing to finish, then sends `ATA` to answer. The configured 115200 baud is the USB serial rate. It does not measure the analog connection speed.
 4. **Complete the login prompts.** The Aberdeen entry `01224418025` selects the Pipex profile on the CD-i. The Pi never has to match all those digits. The player formats subscriber ID `12345` as `cdo12345`. After the modem reports `CONNECT`, the Pi prompts for login, password and, by default, protocol. It discards the password and hashes the browser login for league profile selection, expects SLIP when the protocol prompt is enabled and sends `10.77.0.2 MTU is 1006`. Use a separate test password because this part of the call is clear text.
 5. **Exchange packets.** SLIP means Serial Line Internet Protocol. The modem carries a stream of bytes. `dial.packets()` separates the stream into IP packets and removes SLIP escapes. `bridge()` checks the IPv4 source and length, then writes packets to `/dev/net/tun` attached to `cdi0`. Linux handles TCP and UDP. In the reverse direction, `frame()` escapes the reply and adds SLIP boundaries for the CD-i.
@@ -52,7 +53,7 @@ The `network` script applies destination NAT to packets arriving on `cdi0` from 
 
 | What the player requests | What answers | Internet activity |
 |---|---|---|
-| RAM RAID, UDP 6666 to `194.130.212.35` | `10.77.0.1:6666` | Serve only the packaged map, two faces and SBL over the CD-i interface. |
+| RAM RAID, UDP 6666 to `194.130.212.35` | `10.77.0.1:6666` | Serve the selected map, two faces and SBL over the CD-i interface. |
 | DNS, UDP 53 | `10.77.0.1:1053` | Per-call lookup table for built-in names, direct sites and FrogFind reader destinations. |
 | SMTP, TCP 25 | `10.77.0.1:8025` | CD-i HELO and DATA on the private link. Pi authenticates to the configured provider using verified TLS on TCP 465. |
 | POP3, TCP 110, including `194.130.212.34` | `10.77.0.1:8110` | Empty mailbox by default. The Pi ignores the values in USER and PASS. If configured, it logs in to the provider on TCP 995 over TLS using only the credentials in `[mail]`. |
@@ -74,7 +75,7 @@ The Issue 02 HTTP request builder omits the Host header. See the browser disasse
 
 Built-in names such as `www.cd-online.co.uk` resolve to the Pi. Other eligible hostnames receive temporary addresses without a public DNS lookup by the CD-i. `reader_hostname` checks name syntax and excludes common local suffixes. A DNS reply does not establish that the site exists. The Pi assigns up to 2,048 reader addresses per call, varies the starting address between calls and never recycles an address within a call. At capacity, existing lookups still work and new names receive a negative response.
 
-## How the Pi handles links
+## RAM RAID sessions and downloads
 
 Each browser call has one league session. The serial login supplies the
 subscriber name. The league retains a SHA-256 digest and never receives
@@ -93,8 +94,8 @@ identifies the holding, owner and current browser session. The Pi checks
 the selection, builds the 48-character launch argument and records a
 one-time ticket alongside the selected maze, owner and power values.
 The redial marker carries that ticket across the service restart.
-After carrier and before game login, the Pi verifies the holding again
-and selects only that layout, both profile faces and unmodified SBL 001.
+After carrier and before game login, the Pi verifies the holding again.
+Regular league challenges use both profile faces and unmodified SBL 001.
 The serial checksum correction uses the selected owner. IDs 0101–0106
 select layouts 000–005. Starting a challenge records the connection only.
 
@@ -106,14 +107,28 @@ challenge. Only the latest selection is eligible. A SQLite write transaction
 checks ownership, layout, value and intervening transfers, then records
 the score and moves the holding if the rating reaches max(100, maze value).
 Standings sum current holdings. Repeat reports return the recorded result.
-The Victory Lane rehearsal at `/maze/preview.htm` uses slot 0100 and a
-savepoint to calculate projected standings and undo the transfer before
-saving the attempt with zero awarded. The Pi trusts the local game client.
+Earlier rehearsal records remain in the database but are ineligible
+for redial or scoring. The Pi trusts the local game client.
 
 Schema version 4 adds an active flag to holdings. The optional ranked
-Victory Lane holding uses layout -1 and slot 0100. Disabling it retires
+Victory Lane holding uses layout -1 and slot 0100 with fixed faces and the stationary AI patch. Disabling it retires
 the holding from standings, profiles and pending challenges. Historical
 reports retain their original holding IDs and attempt codes.
+
+## Maze editor and published layouts
+
+At ranked redial, `Session.start` reads a published override for that layout
+if present. The game server keeps the compressed bytes for that call.
+The packaged map digests still apply to the unmodified originals. The
+standalone test bypasses overrides. The editor runs separately
+as the cdi user under `cdi-editor.service` on a private IPv4 address.
+The installer generates a separate password and systemd loads it from
+`/etc/cdi-editor.password`. The server enforces the local subnet and
+HTTP Basic authentication. It checks Host, Origin and the
+previous layout digest before accepting a write. Only fixed slot IDs map
+to filenames. The CD-i interface has no editor route.
+
+## How the Pi handles links
 
 The homepage at `/` or `/frog.htm` contains the FrogFind logo, search form and credits. The Pi fetches and caches a valid `/frog.gif` for the call. The Usenet picker has a separate address, `http://10.77.0.1/news.htm`.
 
@@ -135,7 +150,7 @@ The [journal guide](README.md#reading-the-web-journal) explains what the gateway
 
 ## Source and installed files
 
-The gateway source is under `pi/` in the repository. The ZIP contains the contents of that directory for transfer. On the Pi, `~/cdi-pi/` is the unpacked installer. The running service reads installed copies. Editing an unpacked copy alone will not affect the service.
+The full source folder is `pi/`. A basic Git archive omits private assets. The two RAM RAID upgrade archives include game assets and the editor but omit the fresh installer and the gateway service unit. Both services run installed copies. Editing files in the transfer folder has no effect until they are installed.
 
 | File in the package | Installed location | Role |
 |---|---|---|
@@ -151,7 +166,14 @@ The gateway source is under `pi/` in the repository. The ZIP contains the conten
 | `tone.py` | `/opt/cdi/tone.py` | Voice-mode dial tone and keypad digit detection. |
 | `example.toml` | Copied to `/etc/cdi.toml` | Configuration template. The installed file holds actual settings. Protect any real mailbox credentials. |
 | `preflight.py` | `/opt/cdi/preflight.py` | Checks local settings, TUN, routes and the serial port. Sends modem initialization commands. Run with the service stopped. |
+| `cdi-editor.service` | `/etc/systemd/system/cdi-editor.service` | Independent LAN editor service. Loads the generated password from `/etc/cdi-editor.password` and optional address from `/etc/cdi-editor.env`. |
+| `ramraid-data/` | `/opt/cdi/ramraid-data/` | Ten original maps, two faces, AI and optional Victory Lane. Regular league slots use the first six maps. |
+| `upgrade-ramraid.sh` | Installer folder only | Tests and backs up an existing gateway and league, then updates game support, web, modem, network and editor files. |
+| `editor_server.py` and `editor/` | `/opt/cdi/` | LAN editor on TCP 8765, started at boot by `cdi-editor.service`. The browser compiles maps. The Pi validates them and atomically replaces files in `/var/lib/cdi/maps/`. |
+| `install-ramraid.sh` | Installer folder only | Shared editor and game asset installation for setup and upgrades. |
 | `setup.sh` | Installer folder only | Fresh installation, dependencies, tests, service account, file copies and preflight. |
+| `tests/test_ramraid.py`, `test_league.py`, `test_challenge.py`, `test_scoring.py` | Installer folder only | Downloads, redial, profiles, scores, transfers and migration tests. |
+| `tests/test_editor.py` | Installer folder only | LAN access checks, layout publishing, restoration and redial tests. |
 | `tests/test_web.py` | Installer folder only | HTTP, FrogFind and upstream checks. |
 | `tests/test_news.py` | Installer folder only | NNTP reader and posting tests. |
 | `tests/test_mail.py` | Installer folder only | Simulated POP3, SMTP, MIME conversion and deletion tests. |
@@ -177,17 +199,36 @@ The gateway source is under `pi/` in the repository. The ZIP contains the conten
 | `FrogPage` | HTML filtering, link rendering and article pagination. |
 | `fetch`, `web_reason`, `check_web` | Public IPv4 lookup, HTTP or verified HTTPS requests, response limits, redirects and error reporting. |
 
-### Other files on the Mac
+### Files on the development computer
 
 | File | Purpose |
 |---|---|
 | Issue 02 ISO | Original raw CD-i image used for analysis. The Pi does not mount it. |
 | `research/disc.py` | Reads the Issue 02 root directory and optionally extracts `cdi_app.bin`. |
 | `research/trace.py` | Checks the executable's hash, finds byte patterns and disassembles 68000 code using Capstone. |
-| Top-level `README.md` | Project overview, hardware results and development workflow. |
+| `research/ramraid.py` | Inspects the game programs and launch links on the original disc. |
+| `research/package_ramraid.py` | Extracts game assets into `pi/ramraid-data/` or builds a private upgrade in `dist/`. |
+| `research/mazes.py`, `research/victory.js`, `research/test_native.py` | Build the offline editor, generate Victory Lane and check the map compiler using shared `pi/editor/` resources. |
+| Top-level `README.md` | Wiring, installation, first call and everyday use. |
 | `RESEARCH.md` | Reverse-engineering notes, offsets and protocol evidence. |
 | `IMG_0467.MOV`, `IMG_6556.MOV` | Version 1 dialing footage and the later Version 2 browser test. Both recordings stay outside Git. |
-| `cdi-pi.zip` | Transfer package. No ISO, recordings or live Pi configuration required. |
+| `dist/cdi-pi.zip` | Optional archive of committed Pi sources without private game assets. |
+| `dist/cdi-ramraid.zip`, `dist/cdi-ramraid-victory.zip` | Private upgrade packages with disc assets. Keep these out of Git. |
+
+### Build and test
+
+Run from the repository root. The base suite runs without hardware or network access. Tests requiring extracted files skip when the files are absent.
+
+```sh
+(cd pi && python3 -m unittest -v)
+for file in pi/network pi/setup.sh pi/install-ramraid.sh pi/upgrade-ramraid.sh; do
+    sh -n "$file" || exit 1
+done
+mkdir -p dist
+git archive --format=zip -o dist/cdi-pi.zip HEAD:pi
+```
+
+The basic archive uses the committed revision. For private upgrades, place your raw Issue 02 ISO in the project root and run `python3 -m research.package_ramraid`. Add `--victory` for the optional test layout. Both commands use the working tree and test the unpacked archive. The Victory Lane build and `python3 -m unittest research.test_native` also require Node.js 18+.
 
 ## Operating notes
 
@@ -199,13 +240,15 @@ The gateway source is under `pi/` in the repository. The ZIP contains the conten
 | Direct hostnames and HTTP or HTTPS choice | `[sites]` |
 | Usenet server, favorites, limits and public sender | `[news]` |
 | Homepage, logo or search web layout | `/opt/cdi/web.py` |
+| Editor address | `CDI_EDITOR_IP` in `/etc/cdi-editor.env`, then restart `cdi-editor.service` |
+| Published layouts | Use the [LAN editor](README.md#league-maze-editor) between games. The next ranked download uses the new layout. |
 
 For persistent source changes, edit the Mac source and install the matching copy on the Pi. Restarting ends any active call. Reload systemd with `sudo systemctl daemon-reload` when changing a unit file.
 
 ```sh
 # Inspect the running SLIP service on the Pi
-systemctl status cdi.service
-sudo journalctl -fu cdi.service
+systemctl status cdi.service --no-pager
+sudo journalctl -u cdi.service -n 30 --no-pager
 ip -4 addr show cdi0
 sudo nft list table ip cdi_gateway
 
@@ -220,8 +263,8 @@ sudo systemctl restart cdi.service
 
 ## Evidence and limits
 
-The [Issue 02 hardware results](README.md#hardware-result-for-issue-02) cover the Aberdeen SLIP connection, FrogFind homepage, Goto and hybrid link handling, Mixmin reading and posting, and eclipso mail. The gateway also worked after the [configuration cleanup](README.md#configuration). The original server addresses still route to the Pi without changing the disc.
+The [Issue 02 hardware results](README.md#hardware-result-for-issue-02) cover the Aberdeen SLIP connection, FrogFind homepage, Goto and hybrid link handling, Mixmin reading and posting, eclipso mail, RAM RAID downloads, a ranked transfer and LAN editor access. The gateway also worked after the [configuration cleanup](README.md#configuration). The original server addresses still route to the Pi without changing the disc.
 
-Offline tests cover the prompt sequence, POP3 credential handling, web routing, mail and news sessions. They use simulated upstream services. Issue 02 can still display “letter truncated”. The Version 1 footage does not establish a successful IP session.
+Offline tests cover the prompt sequence, POP3 credential handling, web routing, mail, news, league scoring, game downloads and editor operations. They use simulated upstream services. Issue 02 can still display “letter truncated”. The Version 1 footage does not establish a successful IP session.
 
 The gateway does not implement unrestricted Internet routing. The isolated cable controls access. Anyone who can dial in can read, permanently delete or send mail and post news when those features are enabled. Keep provider passwords on the Pi.

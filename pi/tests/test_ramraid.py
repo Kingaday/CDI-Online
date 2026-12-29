@@ -89,7 +89,6 @@ class RAMRaidTest(unittest.TestCase):
         for cmd, resource, name, count, filename in [
                 (0x81,100,b'cdo12345',7 if victory else 49,'victory.map' if victory else 'level000.map'),
                 (0x83,0,b'cdoab029',2,'paulc.fce'),
-                (0x83,0,b'cdoaa002',2,'paulc.fce'),
                 (0x83,0,b'cdoaa001',2,'chris.fce'),
                 (0x83,0,b'cdo12345',2,'chris.fce'),
                 (0x82,1,b'cdo12345',40,'level02.cai')]:

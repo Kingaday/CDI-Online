@@ -1,4 +1,6 @@
-# CD-Online Issue 02 · Browser and network research
+# CD-Online Issue 02 · Browser, network and RAM RAID research
+
+For installation, use the [setup guide](README.md). These notes distinguish disc behaviour, observed hardware results and choices made for the local server. The [architecture guide](pi/ARCHITECTURE.md) describes the current implementation.
 
 The disc runs its own 68000 network stack in `cdi_app`. The [Pi gateway](pi/ARCHITECTURE.md) works with the original software using the Aberdeen SLIP profile. On the first logged successful call, the CD-i sent a TCP packet to `194.130.212.34:110`, the legacy POP3 server. The Pi answered locally and the player went on to request web pages.
 
@@ -22,6 +24,7 @@ Record the player message, time from CONNECT and which modem dropped carrier fir
 | TCP to port 110 | Look for `POP3 connection`. With an empty mail host the Pi simulates an empty mailbox. |
 | ICMP echo to `194.130.212.34` | The Pi redirects this echo request locally. Check the reply and compare its timing with any disconnect. |
 | TCP to port 80 | Look for `HTTP GET received` and the subsequent route. A built-in address can bypass DNS. |
+| UDP to `194.130.212.35:6666` | RAM RAID is requesting fragments. Compare the request header with the [download log](pi/README.md#test-on-the-cd-i). |
 | Hang-up just after the first packet | Check for reflected traffic, serial echo or another process reading the line. |
 | Around five minutes of inactivity | Check the player's inactivity setting and prompt. |
 
@@ -47,7 +50,7 @@ All offsets below are hexadecimal relative to the start of the extracted file.
 
 ## Reproduce
 
-Run from the repository root with exactly one raw image matching `CD-Online - Issue 02*.iso` in that directory. The trace tool checks the SHA-256 of `cdi_app` directly from the image. It uses 2352-byte sectors with 2048 data bytes at offset 24. The root is at LBA 2270 and cdi_app at LBA 2840. The optional extraction creates a new file without overwriting an existing copy. Capstone is only needed for disassembly.
+The commands below use the tested Capstone 5.0.7 environment. Run from the repository root with exactly one raw image matching `CD-Online - Issue 02*.iso` in that directory. The trace tool checks the SHA-256 of `cdi_app` directly from the image. It uses 2352-byte sectors with 2048 data bytes at offset 24. The root is at LBA 2270 and cdi_app at LBA 2840. The optional extraction creates a new file without overwriting an existing copy. Capstone is only needed for disassembly.
 
 ```sh
 python3 research/disc.py
@@ -55,7 +58,7 @@ python3 research/disc.py
 python3 research/disc.py --extract
 python3 research/trace.py refs c282d422 4eae702c
 python3 -m venv .venv
-.venv/bin/python -m pip install capstone==5.0.9
+.venv/bin/python -m pip install capstone==5.0.7
 .venv/bin/python research/trace.py 12caa 12cfc
 .venv/bin/python research/trace.py 9b46 9c2a
 .venv/bin/python research/trace.py 10766 10930
@@ -135,9 +138,9 @@ Disc analysis and hardware tests confirmed both practice launches, a network red
 
 ### Issue 02 launch argument and power
 
-The network link in `cdi_app` and the Pi confirmation page passes this
+The network example in `cdi_app` and the Pi’s standalone test pass this
 48-character argument to `file:/cgi-bin/script1?`. Spaces here separate
-eight-character blocks. Offsets are zero-based and inclusive.
+eight-character blocks. Offsets are zero-based and inclusive. League launches replace the maze number, date fields, player, owner and initial power, then recalculate the five check digits.
 
 ```text
 01010003 03502050 aa029676 ab029224 00120300 12345670
@@ -190,10 +193,10 @@ of these values remains unknown. The local league tracks the reported run power 
 
 ### Victory Lane power experiment
 
-The test link uses `0101000303502050aa001670aa0022280010530300005007`.
+The retired experiment used `0101000303502050aa001670aa0022280010530300005007`.
 The original maze 0100, difficulty, stationary face and pickup layout
-stay fixed. The new owner name `cdoaa002` leaves `a0` in the transmit
-buffer after a four-byte player name. The Pi now recognises both owner
+stayed fixed. The test owner name `cdoaa002` leaves `a0` in the transmit
+buffer after a four-byte player name. The experimental gateway recognised both owner
 names for the checksum correction. For a score of 160 the inferred query
 is `03020548aa001270aa002310916000005000`. The journal omits the raw query.
 
@@ -211,8 +214,9 @@ the caller's identity. The original league scoring rules remain unknown.
 The CD-i 450 successfully selected MAINFRAME and launched Digital Fortress
 after redial. That run ended without a win. The local rule awards the maze
 when a submitted rating reaches its value (minimum 100). The maze keeps
-its value on transfer. This is a reconstruction choice. The Victory Lane
-rehearsal tests report matching on hardware without changing standings.
+its value on transfer. This is a reconstruction choice. The 450 completed the Victory Lane
+rehearsal and then a real ranked transfer. The rehearsal was retired after
+that test. The standalone unranked game uses the original launch argument.
 
 ### What the 36-character result contains
 
@@ -264,7 +268,7 @@ The network example selects **194.130.212.35, UDP port 6666**. The first three o
 | SBL | `0x82` | `0x43dac` |
 | Face | `0x83` | `0x43df8` |
 
-The inferred six-byte request header contains a packet ID, command and two two-byte fields (`0x43be2`). Map requests carry a map ID and fragment index, followed by a name. The map receiver reads a count at UDP payload offset 2 and copies 512 bytes from offset 6 (`0x42856`). The map decoder at `0x42982` handles repeated bytes and runs of zeros. The CD-i 450 accepted the Phase 3 reply header, fragment counts and compression for maze 0100. The ten 51,200-byte maps under `game/rtfs` and face and AI samples under `game/assets` are useful for comparison. Their disk representation may differ from the wire format.
+The inferred six-byte request header contains a packet ID, command and two two-byte fields (`0x43be2`). Map requests carry a map ID and fragment index, followed by a name. The map receiver reads a count at UDP payload offset 2 and copies 512 bytes from offset 6 (`0x42856`). The map decoder at `0x42982` handles repeated bytes and runs of zeros. The CD-i 450 accepted the Phase 3 reply header, fragment counts and compression for maze 0100. The ten 51,200-byte maps under `game/rtfs` and face and AI samples under `game/assets` are useful for comparison. The gateway compresses maps, sends raw faces and pads the SBL to the fragment boundary.
 
 ### Pi launch and redial experiments
 
@@ -275,19 +279,20 @@ line arrived in the following 15 seconds. The line contents were not logged.
 
 The game compares tokens only on LF or space (`0x435e0–0x43626`). It expects
 `login:`, `Password:`, `Protocol:` and `address:` (`0x43760–0x438a6`).
-The experimental profile terminates prompts with spaces and sends
+The game profile terminates prompts with spaces and sends
 `address: 10.77.0.2` followed by CRLF. The browser profile is unchanged.
 The local confirmation page arms a one-use monotonic timestamp under
 `/run/cdi-ramraid` for 180 seconds so the service restart can carry it over.
 The Pi handles ICMP echo to the game address locally. The serial bridge logs
-the first six UDP payload bytes for the game endpoint before the forwarding
-firewall drops the request.
+the first six UDP payload bytes for the game endpoint. During the initial
+redial experiments, the forwarding firewall dropped those packets. With
+assets installed, the current gateway answers via local UDP port 6666.
 
 Two subsequent armed calls failed before login. The interval from the first
 digit to ATA was 8.69 and 8.71 seconds. The answering modem then reported
 `NO CARRIER` after 34.92 and 34.70 seconds respectively. The next experiment
-caps the configured delay at four seconds for armed calls only. A shorter
-delay is a timing test. An earlier call did connect with the original delay.
+capped the configured delay at four seconds for armed tone-mode calls.
+The current gateway retains that cap. An earlier call did connect with the original delay.
 
 ### First map request on the CD-i 450
 
@@ -319,7 +324,7 @@ repeats the value. One followed by count emits zeros. Other bytes are literal.
 Zero-length runs align the stream without expanding into the next buffer.
 The disc's `level000.map` becomes 49 blocks and decodes to 51,200 bytes.
 
-The two face loops at `0x42b06` and `0x42c06` copy raw fragments. The server
+The two face loops at `0x42b06` and `0x42c06` copy raw fragments. The standalone test
 uses the local play files `chris.fce` and `paulc.fce` in the same buffer order
 as `0x12a6` and `0x12c8`. The example's SBL ID is 001. Its download loop
 at `0x429fa` writes directly into a 32 KiB allocation. Serve only the verified
@@ -401,16 +406,20 @@ and raw query. This standalone test did not create a league entry.
 
 ### Reproduce from the raw ISO
 
-Run from the repository root. Only the disassembly commands need Capstone. Addresses above are hexadecimal module offsets. The symbol tables in `game/debug` are useful for names, but some code addresses differ from the shipped executables.
+Run from the repository root with the image and [Capstone environment](#reproduce) prepared. Only the disassembly commands need Capstone. Addresses above are hexadecimal module offsets. The symbol tables in `game/debug` are useful for names, but some code addresses differ from the shipped executables.
 
 ```sh
 python3 research/ramraid.py
-python3 research/ramraid.py cdi_maze a3a a86
-python3 research/ramraid.py cdi_game 898 bc0
-python3 research/ramraid.py cdi_game 43ba8 43c20
+.venv/bin/python research/ramraid.py cdi_maze a3a a86
+.venv/bin/python research/ramraid.py cdi_game 898 bc0
+.venv/bin/python research/ramraid.py cdi_game 43ba8 43c20
 ```
 
 ### Inspect and edit the ten disc mazes
+
+The [Pi editor](pi/README.md#league-maze-editor) and offline generator share
+the decoder, interface and compiler in `pi/editor/`. Only the Pi editor can
+publish to ranked layouts.
 
 Run `python3 research/mazes.py` from the repository root and open the generated
 `ramraid-maps.html` locally. The editor embeds the ten original maps for local export and is
@@ -461,8 +470,9 @@ that can be removed separately. Use the zoom buttons for precise placement.
 Undo and redo work with Cmd-Z and Shift-Cmd-Z on Mac or Ctrl-Z and Ctrl-Shift-Z.
 
 **Save JSON** downloads a local `*.ramraid.json` project. **Open JSON** reads
-that project back. Keep the downloaded file. The editor has no server or
-automatic storage. It never writes to the disc image.
+that project back. The offline editor has no automatic storage. The LAN
+editor also accepts a compatible raw map via **Open JSON / .map**.
+Neither version writes to the disc image.
 
 The `ramraid-1` format stores a name, edge IDs, five-word object records and
 a door list. Each door contains a type, control edges and optionally the two
@@ -484,7 +494,11 @@ level the editor restores its links. Otherwise link any missing passages.
    allocates 40 switch nodes and 100 normal sprite nodes at `0x1661c` and
    `0x1666e`. Leave spare sprites for effects and projectiles.
 3. Choose **Export .map** for a raw 51,200-byte file. Save JSON separately
-   to edit again. The editor does not patch the ISO or install maps on the Pi.
+   to keep the editable project.
+4. In the LAN editor, select the league destination **before** editing.
+   **Publish to Pi** writes the compiled replacement under `/var/lib/cdi/maps/`.
+   The next ranked download uses it. **Restore original** removes that override.
+   Exporting a file alone leaves the league unchanged.
 
 The initialization code at `cdi_game` offsets `0x6f00–0x6f56` assigns the
 following pointers. The format is fixed size with no extra file header.
@@ -523,8 +537,10 @@ It partitions the grid into open rectangles, falling back to coarse sectors
 if the one-byte limit is exceeded. Visibility is estimated using rays between
 perimeter cell centres. New layouts omit optional AI steering hints and use
 zero padding after the common marker. These are engineering choices. Original
-visibility generation, AI behaviour, padding semantics and actual CD-i loading
-remain unverified. No network compression is applied.
+visibility generation, AI behaviour and padding semantics remain uncertain.
+Victory Lane loaded on hardware. Other custom layouts need individual
+testing. The editor exports uncompressed files. The Pi compresses them
+when preparing a game download.
 
 Run `python3 -m unittest research.test_native` from the repository root with
 the Issue 02 ISO and Node.js 18+ available. Tests compare all ten unedited

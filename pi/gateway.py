@@ -159,7 +159,7 @@ def main():
         names = Addresses(cfg)
         maps = ramraid.layouts() if assets else {}
         victory = assets is not None and (ramraid.ASSETS / 'victory.map').exists()
-        session = league.Session(layouts=maps, victory=victory)
+        session = league.Session(layouts=maps, victory=victory, edits=league.EDITS)
         game_server = None
         if maps:
             dial.event('RAM RAID league layouts ready', len(maps))

@@ -118,9 +118,9 @@ function historyStep(from,to) {
   if(!from.length)return;
   start=null;to.push(map);map=from.pop();choose(tool);refresh();
 }
-function load(project) {
+function load(project, discard=false) {
   validate(project);
-  if(map && dirty() && !confirm('Discard unsaved edits and replace the current maze?')) return;
+  if(!discard && map && dirty() && !confirm('Discard unsaved edits and replace the current maze?')) return;
   map=clone(project);
   const template=templateIndex(map);
   if(template>=0)map.doors=clone(data.levels[template].doors);
@@ -226,6 +226,12 @@ $('file').onchange=async e=>{
   const file=e.target.files[0];if(!file)return;
   e.target.value='';
   try{
+    if(data.slots && /[.]map$/i.test(file.name)){
+      if(file.size!==51200)throw Error('Expected a 51,200 byte map.');
+      const level=await request('/decode','POST',await file.arrayBuffer());
+      load({format:'ramraid-1',name:file.name.slice(0,-4).slice(0,64),...level});
+      return;
+    }
     if(file.size>1000000)throw Error('Project exceeds 1 MB.');
     load(JSON.parse(await file.text()));
   }catch(err){$('notice').textContent='Cannot open project. '+err.message;}
@@ -239,4 +245,4 @@ window.addEventListener('keydown',e=>{
 });
 window.addEventListener('beforeunload',e=>{if(dirty()){e.preventDefault();e.returnValue=true;}});
 window.addEventListener('resize',()=>resize());
-load(original(0));
+if(!data.slots)load(original(0));

@@ -256,7 +256,7 @@ class FrogFindTest(unittest.TestCase):
             self.assertIn(b'MAINFRAME', get(b'/maze/table.htm'))
             self.assertIn(b'Silicon Valley', get(b'/maze/raider.htm?id=ra001'))
             arm.assert_not_called()
-            self.assertIn(b'Power test', get(b'/maze/launch.htm'))
+            self.assertIn(b'Victory Lane', get(b'/maze/launch.htm'))
             arm.assert_called_once()
             self.session = league.Session(self.session.path)
             self.session.identify(b'cdo12345')
@@ -301,14 +301,6 @@ class FrogFindTest(unittest.TestCase):
             self.assertNotIn(query.decode(), log.getvalue())
             upstream.assert_not_called()
 
-    def test_power_experiment_report(self):
-        for query, rating in [(b'03020548aa001270aa002310916000005000', b'160'),
-                              (b'03020548aa001270aa002310908000005001', b'080')]:
-            reply = self.homepage_request(web.OLD, b'/cgi-bin/gamend.pl?' + query)
-            self.assertIn(b'Power rating ' + rating, reply)
-            self.assertIn(b'Player aa001 / Owner aa002', reply)
-            self.assertIn(b'InitPower 0000500', reply)
-
     def test_ramraid_redial_page(self):
         with patch('dial.arm_redial') as arm, patch('dial.take_redial') as cancel:
             self.homepage_request(web.OLD, b'/ram.htm')
@@ -320,8 +312,7 @@ class FrogFindTest(unittest.TestCase):
             self.assertIn(b'Maze 0100 - Practice Arena',ready)
             victory = self.homepage_request(gateway.PI, b'/maze/launch.htm', True, True)
             self.assertIn(b'Maze 0100 - Victory Lane', victory)
-            self.assertIn(b'file:/cgi-bin/script1?0101000303502050aa001670aa0022280010530300005007', victory)
-            self.assertIn(b'Power test 05 / 0000500', victory)
+            self.assertIn(b'file:/cgi-bin/script1?0101000303502050aa029676ab0292240012030012345670', victory)
             self.assertNotIn(b'aa001', ready)
             self.assertIn(b'file:/cgi-bin/script1?0101000303502050aa029676ab0292240012030012345670', launch)
             self.assertIn(b'Register now', self.homepage_request(gateway.PI, b'/maze/cancel.htm'))

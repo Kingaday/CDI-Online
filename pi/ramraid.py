@@ -15,9 +15,9 @@ BLOCK = 512
 ORIGINAL_LAUNCH = b'0101000303502050aa029676ab0292240012030012345670'
 
 
-def launch(number, player, owner, initial, increment=20, stamp='030205'):
+def launch(number, player, owner, initial, *, stamp):
     """Use the verified Issue 02 example for all remaining fields."""
-    if not (100 <= number <= 106 and 0 <= initial <= 9999999 and 0 <= increment <= 99):
+    if not (100 <= number <= 106 and 0 <= initial <= 9999999):
         raise ValueError('Invalid launch parameters')
     if not all(len(uid) == 5 and uid.isascii() and uid.isalnum() for uid in (player, owner)):
         raise ValueError('Invalid raider ID')
@@ -29,7 +29,6 @@ def launch(number, player, owner, initial, increment=20, stamp='030205'):
     arg[11:15] = stamp[2:].encode()
     arg[16:21] = player.encode()
     arg[24:29] = owner.encode()
-    arg[35:37] = f'{increment:02}'.encode()
     arg[40:47] = f'{initial:07}'.encode()
     check = 0
     for i in range(len(arg)):
@@ -39,8 +38,7 @@ def launch(number, player, owner, initial, increment=20, stamp='030205'):
     return bytes(arg)
 
 
-POWER_TEST = launch(100, 'aa001', 'aa002', 500, 5)
-OWNER_NAMES = {b'cdo' + arg[24:29] for arg in (ORIGINAL_LAUNCH, POWER_TEST)}
+OWNER_NAMES = {b'cdo' + ORIGINAL_LAUNCH[24:29]}
 ASSETS = Path(__file__).with_name('ramraid-data')
 VICTORY_DIGEST = '2eb3c43c095c48bfde72b01cdcfdb8d616554362d2aaf847583f662828352a9e'
 # Serve only the inspected Issue 02 files. In particular SBL is native game code.

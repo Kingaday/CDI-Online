@@ -42,8 +42,8 @@ class ScoringTests(unittest.TestCase):
         s.identify(uid)
         return s
 
-    def choose(self, maze=2, preview=False, start=True):
-        route = '/maze/preview.htm' if preview else '/maze/raid.htm'
+    def choose(self, maze=2, start=True):
+        route = '/maze/raid.htm'
         page = self.s.render(route, f'id=zz001-{maze}-{self.s.token}', b'')
         arg = re.search(rb'script1[?]([0-9a-z]{48})"',page)[1].decode()
         if start:
@@ -98,21 +98,14 @@ class ScoringTests(unittest.TestCase):
             db.execute("UPDATE mazes SET owner='zz002' WHERE id=3")
         self.assertIn(b'expired',self.submit(query))
 
-    def test_rehearsal_and_normal_victory_lane_do_not_award(self):
-        old = self.choose(start=False)
-        arg = self.choose(preview=True)
-        self.assertEqual(arg[2:6],'0100')
+    def test_legacy_rehearsal_cannot_transfer(self):
         before = self.standings()
-        self.assertIn(b'Unmatched',self.submit(result(old,120)))
-        self.assertIn(b'Local test only',self.submit(result(ramraid.POWER_TEST.decode(),160)))
-        page = self.submit(result(arg,160))
-        self.assertIn(b'Preview only',page)
-        self.assertIn(b'100 to 210',page)
-        self.assertIn(b'450 to 340',page)
-        self.assertEqual(before,self.standings())
-        self.assertIn(b'Already reported',self.submit(result(arg,160)))
+        arg = self.choose()
         with league.database(self.path) as db:
-            self.assertEqual(db.execute('SELECT sum(awarded) FROM challenges').fetchone()[0],0)
+            db.execute("UPDATE challenges SET rehearsal=1")
+        self.assertIn(b'Unmatched', self.submit(result(arg,160)))
+        self.assertIn(b'Local test only', self.submit(result(ramraid.ORIGINAL_LAUNCH.decode(),160)))
+        self.assertEqual(self.standings(),before)
 
     def test_migrate_phase5c(self):
         before = self.standings()
@@ -125,17 +118,6 @@ class ScoringTests(unittest.TestCase):
         with league.database(self.path) as db:
             self.assertEqual(db.execute('SELECT ticket FROM unranked_challenges').fetchone()[0],'old-test')
         self.assertIn(b'Maze conquered!',self.submit(result(self.choose(),120)))
-
-    @unittest.skipUnless((ramraid.ASSETS/'victory.map').is_file(), 'requires Victory Lane')
-    def test_real_rehearsal_download(self):
-        self.maps = ramraid.layouts()
-        arg = self.choose(preview=True,start=False)
-        server = SimpleNamespace()
-        self.login().start(dial.take_redial(), server)
-        self.assertEqual(server.owners,{b'cdozz001'})
-        self.assertEqual(len(server.assets['map 0100']),7*512)
-        self.assertEqual(server.assets['SBL 001'][0x1fab],0)
-        self.assertIn(b'Preview only',self.submit(result(arg,160)))
 
     def toggle(self, enabled):
         with league.database(self.path) as db:

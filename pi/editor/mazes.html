@@ -29,6 +29,12 @@ i{font:bold 12px monospace;display:grid;place-items:center;width:18px;height:18p
 footer{justify-content:space-between;margin:9px 0;font:13px monospace}
 #notice{color:#ffcb84}#grid{accent-color:#7de3ca}
 @media(max-width:780px){#workspace{grid-template-columns:1fr}#view{height:65dvh}aside{height:auto}#palette{columns:2}#palette>div{break-inside:avoid}button{padding:6px}}
+#league{padding:10px 12px;border:1px solid #335168;border-radius:8px;margin-top:12px;background:#102234}
+#league strong{color:#7de3ca;font-size:12px;letter-spacing:.1em}
+#league small{flex:1;min-width:170px}
+#publish{background:#7de3ca;color:#07141d;font-weight:600}
+#result{color:#ffcb84;display:block}
+#league:not([hidden])~#workspace :is(#view,aside){height:clamp(420px,calc(100dvh - 345px),950px)}
 </style>
 <main>
 <header><h1>RAM RAID<span>MAZE EDITOR</span></h1>
@@ -37,6 +43,13 @@ footer{justify-content:space-between;margin:9px 0;font:13px monospace}
 <input hidden id="file" type="file" accept=".json,application/json">
 <input id="name" aria-label="Maze name" maxlength="64">
 <button id="save">Save JSON</button><button id="export">Export .map</button></header>
+<section id="league" hidden>
+<div class="row"><strong>LEAGUE</strong>
+<select id="slot" aria-label="League destination"></select>
+<button id="reload">Load active</button><button id="publish">Publish to Pi</button>
+<button id="restore">Restore original</button>
+<small>Shared by all owners. Changes apply on the next ranked download.</small></div>
+<span id="result" role="status"></span></section>
 <nav>
 <button data-tool="inspect">Inspect</button><button data-tool="wall">Draw wall</button>
 <button data-tool="move">Move</button><button data-tool="erase">Erase</button>
@@ -54,7 +67,7 @@ footer{justify-content:space-between;margin:9px 0;font:13px monospace}
 </div>
 <footer><span id="status"></span><span id="info"></span></footer>
 <div id="notice" role="status"></div>
-<small>Local projects only · Save JSON before closing. Experimental .map export · Shaded strips are controlled passages. Original hardware testing is pending.
+<small>Save JSON for an editable local copy. Experimental .map export · Shaded strips are controlled passages. Test custom layouts on hardware.
 All recorded placements are shown regardless of difficulty. Purple switch behaviour is unknown.</small>
 </main>
 <script>

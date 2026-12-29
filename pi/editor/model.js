@@ -17,6 +17,19 @@ const clone = x => JSON.parse(JSON.stringify(x));
 const clamp = (x, max=63) => Math.min(max,Math.max(0,x));
 const point = p => [clamp(Math.round(p[0])),clamp(Math.round(p[1]))];
 const validEdge = n => Number.isInteger(n) && n >= 0 && n < 8192;
+const patrolKey=o=>o[0]===8?'face':[o[1]/64,o[2]/64].join(',');
+const routeFor=(project,key)=>key==='face'?project.patrol:project.enemyPatrols?.[key];
+function setRoute(project,key,route){
+  if(key==='face'){
+    if(route)project.patrol=route;
+    else delete project.patrol;
+  }else if(route){
+    (project.enemyPatrols??={})[key]=route;
+  }else if(project.enemyPatrols){
+    delete project.enemyPatrols[key];
+    if(!Object.keys(project.enemyPatrols).length)delete project.enemyPatrols;
+  }
+}
 function validate(input) {
   const {name,edges,objects,doors,format} = input;
   function check(ok) { if (!ok) throw Error('Invalid RAM RAID project or unsupported version.'); }
@@ -32,6 +45,18 @@ function validate(input) {
     occupied.add(x+y*64);
   }
   check(objects.filter(o=>o[0]===1).length===1);
+  if(input.enemyPatrols!==undefined){
+    check(input.enemyPatrols && typeof input.enemyPatrols==='object' && !Array.isArray(input.enemyPatrols));
+    check(!Object.hasOwn(input.enemyPatrols,'face') && Object.keys(input.enemyPatrols).length<=100);
+  }
+  const routes=Object.entries(input.enemyPatrols||{});
+  if(input.patrol!==undefined)routes.push(['face',input.patrol]);
+  for(const [key,route] of routes){
+    check(Array.isArray(route) && route.length>=2 && route.length<=4097);
+    check(route.every(p=>Array.isArray(p)&&p.length===2&&p.every(n=>Number.isInteger(n)&&n>=0&&n<64)));
+    const sprite=objects.find(o=>data.patrolSteps[o[0]] && patrolKey(o)===key);
+    check(sprite && route[0][0]*64===sprite[1] && route[0][1]*64===sprite[2]);
+  }
   for (const door of doors) {
     check(Array.isArray(door) && [2,3].includes(door.length) && Number.isInteger(door[0]) && labels['d'+door[0]]);
     if(door.length===3){
@@ -44,7 +69,6 @@ function validate(input) {
     }
     check(Array.isArray(door[1]) && door[1].length>0 && door[1].every(e=>walls.delete(e)));
   }
-  return {format,name,edges,objects,doors};
 }
 function blank() {
   const edges=[];
@@ -83,6 +107,7 @@ function edit(map,tool,start,end,facing) {
   } else if (tool==='erase') {
     if (obj) {
       if(obj[0]===1) return 'Move the player start instead of erasing it.';
+      setRoute(map,patrolKey(obj),null);
       map.objects.splice(map.objects.indexOf(obj),1);
     } else if (door) map.doors.splice(map.doors.indexOf(door),1);
     else if(gate) return 'This wall bounds a linked passage. Relink or erase its control first.';
@@ -102,6 +127,9 @@ function edit(map,tool,start,end,facing) {
     if(tool==='move' && !target) return 'Drag from an object. Reposition a door by erasing and placing it again.';
     if(map.objects.some(o=>o!==target && o[1]===x && o[2]===y)) return 'That position is occupied.';
     if(target) {
+      if(routeFor(map,patrolKey(target)) && (target[1]!==x || target[2]!==y)){
+        return 'Reset the patrol before moving this object.';
+      }
       target[1]=x; target[2]=y;
       if(tool!=='move') target[3]=facing;
     } else map.objects.push([id,x,y,facing,7]);

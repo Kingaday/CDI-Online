@@ -7,10 +7,12 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from ipaddress import IPv4Address, IPv4Interface, IPv4Network
 import json
 import os
+import re
 from pathlib import Path
 import subprocess
 import tempfile
-import threading
+import sqlite3
+from urllib.parse import parse_qs, urlsplit
 
 import league
 import ramraid
@@ -61,38 +63,171 @@ def check_map(raw):
     ramraid.encode_map(raw)
 
 
-class Library:
-    def __init__(self, source, edits):
-        self.edits = edits
-        self.lock = threading.Lock()
-        self.slots = {str(101+i): (title, source/f'level{i:03}.map')
-                      for i, title in enumerate(league.LAYOUTS)}
-        if (source/'victory.map').is_file():
-            self.slots['100'] = ('Victory Lane', source/'victory.map')
-        self.originals = maps.payload_for([(source/f'level{i:03}.map').read_bytes()
-                                           for i in range(10)])
+def design(raw, templates=None):
+    level = maps.decode(raw)
+    # Compare each route with the disc geometry independently. An edit to one
+    # sprite must not turn every original route into a custom one on reload.
+    original = (templates or {}).get(raw[:0x2100])
+    if original and original[0x9100:0xa100] == raw[0x9100:0xa100]:
+        return level
+    for kind, x, y, heading, flags in level['objects']:
+        if kind not in maps.PATROL_STEPS or (kind in maps.PATROL_HOLD and flags & 8):
+            continue
+        args = x, y, heading, maps.PATROL_STEPS[kind]
+        points = ramraid.trace_patrol(raw, *args)
+        if not points or points[0] != points[-1]:
+            continue
+        if original and points == ramraid.trace_patrol(original, *args):
+            continue
+        if kind == 8:
+            level['patrol'] = points
+        else:
+            level.setdefault('enemyPatrols', {})[f'{x//64},{y//64}'] = points
+    return level
 
-    def state(self, key):
-        title, original = self.slots[key]
-        path = self.edits / original.name
+
+def preview_patrol(raw):
+    level = maps.decode(raw)
+    routes = ramraid.enemy_patrols(raw, level['objects'])
+    if not any(o[0] == 8 for o in level['objects']):
+        return routes
+    check_map(raw)
+    moving = ramraid.face_patrol(raw)
+    if moving is not None:
+        try:
+            ramraid.encode_map(moving)
+        except ValueError:
+            return routes
+        objects, _ = maps.table(moving, 0xa100, maps.RECORD)
+        face = next(o for o in objects if o[0] == 8)
+        routes['face'] = ramraid.trace_patrol(moving, *face[1:4])
+    return routes
+
+
+class Library:
+    def __init__(self, source, edits, database):
+        self.source = source
+        self.edits = edits
+        self.database = database
+        originals = [(source/f'level{i:03}.map').read_bytes() for i in range(10)]
+        self.originals = maps.payload_for(originals)
+        self.templates = {raw[:0x2100]:raw for raw in originals}
+
+    def catalog(self, db):
+        rows = db.execute("""SELECT m.id, m.layout, maps.title, m.power, p.name AS owner,
+                             m.owner AS owner_id, maps.stationary
+                             FROM active_mazes m JOIN maps USING(layout)
+                             JOIN players p ON p.id=m.owner ORDER BY m.layout""")
+        return {str(league.slot(r['layout'])): dict(r) for r in rows
+                if r['layout'] != league.VICTORY or (self.source/'victory.map').is_file()}
+
+    def state(self, db, row):
+        layout = row['layout']
+        name = league.map_filename(layout)
+        path = self.edits / name
         custom = path.is_file()
-        raw = (path if custom else original).read_bytes()
-        return dict(title=title, custom=custom, level=maps.decode(raw),
-                    revision=hashlib.sha256(raw).hexdigest())
+        if custom:
+            raw = path.read_bytes()
+        elif layout >= len(league.LAYOUTS):
+            raw = db.execute('SELECT original FROM custom_maps WHERE layout=?', (layout,)).fetchone()[0]
+        else:
+            raw = (self.source/name).read_bytes()
+        return dict(row, custom=custom, level=design(raw, self.templates),
+                    revision=hashlib.sha256(raw + json.dumps([row, custom], sort_keys=True).encode()).hexdigest())
+
+    def roster(self, db):
+        rows = db.execute("""SELECT s.id,s.name,s.face,s.computer,s.power,s.owned,p.revision,
+                             (SELECT count(*) FROM deleted_mazes d JOIN mazes m ON m.id=d.holding
+                              WHERE m.owner=s.id) AS archived
+                             FROM standings s JOIN players p USING(id) ORDER BY s.name""")
+        players = [dict(p) for p in rows]
+        holdings = [tuple(r) for r in db.execute("""SELECT m.id,m.owner FROM mazes m
+                    LEFT JOIN deleted_mazes d ON d.holding=m.id
+                    WHERE m.active=1 OR d.holding IS NOT NULL ORDER BY m.id""")]
+        revision = hashlib.sha256(json.dumps([players, holdings]).encode()).hexdigest()
+        return dict(players=players, revision=revision)
+
+    def roster_page(self):
+        with league.database(self.database) as db:
+            return self.roster(db)
+
+    def archived(self, db):
+        return [dict(r) for r in db.execute("""SELECT m.id, maps.title, p.name AS owner, m.power
+                FROM deleted_mazes d JOIN mazes m ON m.id=d.holding
+                JOIN players p ON p.id=m.owner JOIN maps ON maps.layout=d.layout ORDER BY maps.title""")]
 
     def page(self):
-        with self.lock:
-            slots = {key: self.state(key) for key in self.slots}
-        return maps.build(dict(self.originals, slots=slots)).encode()
+        with league.database(self.database) as db:
+            if (self.source/'victory.map').is_file():
+                league.ensure_victory(db)
+            slots = {key: self.state(db, row) for key, row in self.catalog(db).items()}
+            payload = dict(self.originals, slots=slots, deleted=self.archived(db), **self.roster(db))
+        return maps.build(payload).encode()
+
+    def player(self, rid, revision, fields):
+        with league.database(self.database) as db:
+            if revision != self.roster(db)['revision']:
+                return None
+            before = {k:self.state(db,r)['revision'] for k,r in self.catalog(db).items()
+                      if r['owner_id'] == rid}
+            if set(fields) == {'successor'} and rid:
+                league.delete_player(db, rid, fields['successor'])
+            elif set(fields) == {'name','face','kind','subscriber'}:
+                rid = league.save_player(db, rid, **fields)
+            else:
+                raise ValueError('Invalid player settings.')
+            catalog = self.catalog(db)
+            changed = {k:dict(previous=rev, slot=self.state(db, catalog[k])) for k,rev in before.items()}
+            return dict(id=rid, changed=changed, deleted=self.archived(db), **self.roster(db))
+
+    def settings(self, key, revision, fields):
+        options = self.options(fields)
+        with league.database(self.database) as db:
+            row = self.catalog(db)[key]
+            if self.state(db, row)['revision'] != revision:
+                return None
+            league.edit_maze(db, row, **options)
+            return dict(key=key, slot=self.state(db, self.catalog(db)[key]))
+
+    def delete(self, key, revision):
+        with league.database(self.database) as db:
+            row = self.catalog(db)[key]
+            if self.state(db, row)['revision'] != revision:
+                return None
+            league.delete_maze(db, row['id'])
+            return row
+
+    def recover(self, holding):
+        with league.database(self.database) as db:
+            key = str(league.slot(league.restore_maze(db, holding)))
+            return dict(key=key, slot=self.state(db, self.catalog(db)[key]))
+
+    @staticmethod
+    def options(fields):
+        stationary = fields.pop('stationary', '0')
+        if set(fields) != {'title','owner','power'} or stationary not in ('0','1'):
+            raise ValueError('Invalid maze options.')
+        if not re.fullmatch('[1-9][0-9]{2}', fields['power']):
+            raise ValueError('Enter power from 100 to 999.')
+        return dict(fields, power=int(fields['power']), stationary=stationary == '1')
+
+    def create(self, query, raw):
+        options = self.options(form_fields(query))
+        check_map(raw)
+        with league.database(self.database) as db:
+            layout = league.add_maze(db, raw=raw, **options)
+            key = str(league.slot(layout))
+            return dict(key=key, slot=self.state(db, self.catalog(db)[key]))
 
     def update(self, key, revision, raw):
         if raw is not None:
             check_map(raw)
-        with self.lock:
-            if self.state(key)['revision'] != revision:
+        with league.database(self.database) as db:
+            row = self.catalog(db)[key]
+            if self.state(db, row)['revision'] != revision:
                 return None
             self.edits.mkdir(mode=0o700, parents=True, exist_ok=True)
-            dest = self.edits / self.slots[key][1].name
+            dest = self.edits / league.map_filename(row['layout'])
             if raw is None:
                 dest.unlink(missing_ok=True)
             else:
@@ -100,7 +235,14 @@ class Library:
                     tmp = Path(work)/dest.name
                     tmp.write_bytes(raw)
                     tmp.replace(dest)
-            return self.state(key)
+            return self.state(db, row)
+
+
+def form_fields(query):
+    params = parse_qs(query, keep_blank_values=True, max_num_fields=4, strict_parsing=True)
+    if any(len(values) != 1 for values in params.values()):
+        raise ValueError('Duplicate field.')
+    return {key:values[0] for key,values in params.items()}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -132,23 +274,49 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if self.command == 'GET' and self.path == '/':
                 return self.send(200, lib.page(), 'text/html')
+            if self.command == 'GET' and self.path == '/players':
+                return self.send(200, json.dumps(lib.roster_page()).encode(), 'application/json')
             if self.headers.get('Origin') != 'http://' + host:
                 return self.send(403, b'Open the editor at its LAN address.')
             raw = None
-            if self.command in ('POST', 'PUT'):
+            recover = self.command == 'POST' and re.fullmatch(r'/deleted/([0-9]{1,18})/restore', self.path)
+            settings = self.command == 'POST' and re.fullmatch(r'/mazes/([0-9]{3,4})/settings', self.path)
+            player = self.command == 'POST' and re.fullmatch(r'/players(?:/([a-z]{2}[0-9]{3}))?', self.path)
+            if settings or player:
+                length = int(self.headers.get('Content-Length', '0'))
+                if not 0 < length <= 1024:
+                    return self.send(400, b'Invalid settings size.')
+                fields = form_fields(self.rfile.read(length).decode('ascii'))
+            elif self.command in ('POST', 'PUT') and not recover:
                 if self.headers.get('Content-Length') != '51200':
                     return self.send(400, b'Expected a 51,200 byte map.')
                 raw = self.rfile.read(51200)
             key = self.path.removeprefix('/slots/')
-            if self.command == 'POST' and self.path == '/decode':
-                result = maps.decode(raw)
-            elif self.command in ('PUT','DELETE') and self.path.startswith('/slots/') and key in lib.slots:
+            if settings:
+                result = lib.settings(settings[1], self.headers.get('If-Match'), fields)
+            elif player:
+                result = lib.player(player[1], self.headers.get('If-Match'), fields)
+            elif recover:
+                result = lib.recover(int(recover[1]))
+            elif self.command == 'DELETE' and re.fullmatch(r'/mazes/[0-9]{3,4}', self.path):
+                result = lib.delete(self.path.split('/')[-1], self.headers.get('If-Match'))
+            elif self.command == 'POST' and self.path == '/decode':
+                result = design(raw, lib.templates)
+            elif self.command == 'POST' and self.path == '/patrol':
+                result = preview_patrol(raw)
+            elif self.command == 'POST' and self.path.startswith('/slots?'):
+                result = lib.create(urlsplit(self.path).query, raw)
+            elif self.command in ('PUT','DELETE') and self.path.startswith('/slots/') and key.isdigit():
                 result = lib.update(key, self.headers.get('If-Match'), raw)
-                if result is None:
-                    return self.send(409, b'Layout changed. Save JSON and reload the editor.')
             else:
                 return self.send(404, b'Unknown editor route.')
+            if result is None:
+                return self.send(409, b'League changed. Reload the editor after saving any draft.')
             self.send(200, json.dumps(result).encode(), 'application/json')
+        except KeyError:
+            self.send(404, b'Unknown maze or player.')
+        except sqlite3.Error:
+            self.send(503, b'League database unavailable. Try again.')
         except ValueError as err:
             self.send(400, str(err).encode())
         except OSError:
@@ -172,7 +340,7 @@ if __name__ == '__main__':
     with ThreadingHTTPServer((str(address.ip), 8765), Handler) as server:
         server.network = address.network
         server.auth = auth
-        server.library = Library(ramraid.ASSETS, league.EDITS)
+        server.library = Library(ramraid.ASSETS, league.EDITS, league.DATABASE)
         print(f'RAM RAID editor http://{address.ip}:8765/')
         try:
             server.serve_forever()

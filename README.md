@@ -10,10 +10,10 @@ Use a Raspberry Pi to answer your Philips CD-i modem and bring **CD-Online Issue
 
 | What you need | Tested setup |
 |---|---|
-| Player | Philips CD-i, display, controller and **CD-Online Issue 02 – The Internet Game Issue** (DVC edition). Check that the player runs the disc and saves settings. |
+| Player | Philips CD-i (RAM RAID tested on a CD-i 450), display, controller and **CD-Online Issue 02 – The Internet Game Issue** (DVC edition). Check that the player runs the disc and saves settings. |
 | CD-i side | Original Philips CD-i modem and its connection cable |
 | Telephone link | RJ11 phone cables and a line voltage inducer for a private two-modem connection |
-| Pi side | Raspberry Pi 3 B+, 5 V / 2.5 A micro-USB supply, microSD card and USB voice modem (tested wit Dell/Lenovo **RD02-D400**) |
+| Pi side | Raspberry Pi 3 B+, 5 V / 2.5 A micro-USB supply, microSD card and USB voice modem (tested with Dell/Lenovo **RD02-D400**) |
 | Home network | Ethernet or Wi-Fi with Internet access, plus a computer with a card reader, terminal, SSH and SCP |
 
 With the equipment powered off, connect the two modems as shown.
@@ -46,16 +46,13 @@ On the [project page](https://github.com/Kingaday/CDI-Online-Pi), choose **Code 
 
 **For web, news and email only**, skip to [step 4](#4-copy-and-install). You can add RAM RAID later.
 
-**For RAM RAID and the maze editor**, check that your copy includes `pi/editor_server.py`. Put one raw Issue 02 image beside this README. Its filename must start with `CD-Online - Issue 02` and end in `.iso`. Use Python 3 on your computer to run **one** of these commands.
+**For RAM RAID and the maze editor**, put one raw Issue 02 image beside this README. Its filename must start with `CD-Online - Issue 02` and end in `.iso`. Install Python 3.9+ and Node.js 18+ on the computer doing the extraction. Run this from the project root.
 
-| Choose a setup | Command |
-|---|---|
-| Standard league and editor | `python3 -m research.package_ramraid --extract` |
-| Same features plus the easy Victory Lane test maze | `python3 -m research.package_ramraid --extract --victory` |
+```sh
+python3 -m research.extract_ramraid
+```
 
-Victory Lane also needs Node.js 18+ on the computer doing the extraction. Windows users with the Python launcher can substitute `py -3` for `python3` here.
-
-The script puts ten maps, two faces and the AI file in **`pi/ramraid-data/`**. Check that `level000.map` through `level009.map` are there. The optional build adds `victory.map`. Keep these files private. Only the `pi/` folder goes to the Pi.
+Windows users can substitute `py -3` for `python3`. The script puts ten disc maps, two faces and the AI file in **`pi/ramraid-data/`**. It also builds **`victory.map`**, an easy league maze with a stationary target. Check for `level000.map` through `level009.map` and `victory.map`. Keep the files private. Only the `pi/` folder goes to the Pi. The Pi itself needs no Node.js installation.
 
 ## 4. Copy and install
 
@@ -81,7 +78,7 @@ The installer asks for sudo access, installs dependencies, runs tests and lists 
 | `[modem]` | Match `device` to the listed port, usually `"/dev/ttyACM0"`. Keep `answer = "tone"` and `baud = 115200`. |
 | `[mail]` | Leave `host`, `user`, `password` and `smtp_host` empty. The CD-i gets an empty mailbox. |
 | `[sites]` | Leave the example commented out. FrogFind handles public websites automatically. |
-| `[news]` | **Replace the prefilled sender with `post_as = ""`** to keep Usenet read-only. Keep the remaining settings. |
+| `[news]` | Leave `post_as = ""` for read-only access. Set your own public sender only to enable posting. |
 
 In nano, press **Ctrl+O**, **Enter**, then **Ctrl+X**. Wait for `Modem ready` and `Ready for the first isolated call`. If the check fails, use [troubleshooting](#troubleshooting) before dialing.
 
@@ -135,9 +132,17 @@ Use **`10.77.0.1` on the CD-i** and **your Pi's LAN address on your computer**.
 | Browse | Enter `http://example.org/` in **Goto** or use the FrogFind search box. Choose **Continue** if prompted. Use public URLs only. FrogFind receives the search or address. |
 | Read news | Open `http://10.77.0.1/news.htm` and choose a group. [Enable public posting](pi/README.md#optional-public-posting) only with your own sender address. |
 | Use email | After the first call, configure [receiving](pi/README.md#receiving-email) and optionally [sending](pi/README.md#sending-email) on the Pi. Keep real passwords off the player. **Bin and sync can permanently delete provider mail.** |
-| Play RAM RAID | Open `http://10.77.0.1/ram.htm` and try **Practice Arena**. With the assets installed, choose **Register now** → **League table** → **MAINFRAME** → **Digital Fortress** → **Start Raid**. Start promptly. The game hangs up, redials to download the maze and disconnects again before play. |
+| Play RAM RAID | Use the disc menu for **Practice Arena** and **More Practice**. For league play, open `http://10.77.0.1/ram.htm` and choose **Register now** → **League table** → **MAINFRAME** → **Victory Lane** → **Start Raid**. Start promptly. The game hangs up, redials to download the maze and disconnects again before play. |
 
-**After a ranked win**, choose upload and follow the report link before starting another challenge. [League scoring and ownership](pi/README.md#challenge-an-opponent) are local to your Pi. The optional [Victory Lane test](pi/README.md#victory-lane-test-for-maze-0100) has a stationary target.
+New players start with **0 power and no mazes**. Each maze has one owner.
+
+**After a ranked win**, choose upload and follow the report link before starting another challenge. [League scoring and ownership](pi/README.md#challenge-an-opponent) are local to your Pi. [Victory Lane](pi/README.md#victory-lane) transfers 110 league power when you score at least 110. Upgrading keeps its current owner.
+
+**To repeat the demo**, run this on the Pi between calls. With the original roster, it returns Victory Lane and its 110 power to MAINFRAME, expires pending challenges for that maze and keeps other holdings and editor changes intact.
+
+```sh
+sudo -u cdi python3 /opt/cdi/league.py --reset-victory
+```
 
 ### Edit league maps on your computer
 
@@ -149,14 +154,52 @@ sudo cat /etc/cdi-editor.password
 
 From a browser on the same trusted network, open `http://10.0.9.126:8765/` using your Pi's address. Sign in as **`editor`**. HTTP is unencrypted. Keep this port off the Internet.
 
-Select the **League** destination first. Edit the map or open a project, then choose **Publish to Pi**. The change applies to **every owner** of that layout on the next ranked download. **Restore original** removes the replacement. [Editor guide and backups](pi/README.md#league-maze-editor)
+**Try the patrol editor** — Open **Digital Fortress** and select **Drone · 39, 30** under **Patrols**. Choose **Find selected** to zoom to the Drone. The gold arrows show its route. Turn off **Show all** to hide the other paths. [Draw and test a custom route](pi/README.md#face-and-enemy-patrols)
+
+**Add a new maze**
+
+1. Choose **New blank maze**, **Use disc template…** or **Open file** to start a draft. Place a player start, a face token and enough reachable power to win.
+2. Select **Add to league…**. Give the maze a unique title, select a computer or registered player and set its power (100–999). Tick **Stationary face** for an easier target.
+3. Select **Add maze**. The owner gains that power immediately. On the CD-i, open the owner's profile under **League table** to challenge it from another account.
+
+For a quick demo, open **Victory Lane** in the league list. Choose **Add as new maze…**, name it **Demo Lane**, choose **MAINFRAME**, enter **100** and tick **Stationary face**. This creates a separate maze with the same design.
+
+| Editor task | What to do |
+|---|---|
+| Draw a patrol | Click a face or supported enemy with **Inspect**. Choose **Draw patrol**, click each turn and finish with **Close loop**. **Save league changes** publishes the layout. |
+| Change a maze | **Edit maze settings** changes the title, owner, power or face movement. Changes update standings and expire pending raids on that maze. Save layout edits separately. |
+| Manage players | Choose **Manage players → + Add player** for a computer opponent or CD-i player. Select a name to edit or delete it. Assign a recipient for any mazes before deletion. |
+| Undo a published layout edit | **Reset design** restores the original design while retaining the current settings and owner. |
+| Remove a maze | **Delete maze…** deducts its power and expires pending raids. **Restore deleted maze…** brings it back. |
+| Keep a local copy | Under **Download…**, save an editable JSON project or export a compiled `.map`. Both contain the design only. [Back up the full league](pi/README.md#back-up-the-league) |
 
 ## Updating an existing Pi
 
-Disconnect the CD-i first. Keep your installed `/etc/cdi.toml`. Skip `setup.sh` on an existing gateway.
+**First upgrade to unique ownership** — If several players have the same maze, the latest winner keeps it. Without a winner, an existing human owner takes priority over a computer. The Pi retires extra copies and recalculates power. Keep the automatic backup for [rollback](pi/README.md#rollback).
 
-- **Adding or updating RAM RAID and the editor** — Follow [step 3](#3-prepare-the-files-on-your-computer), copy the prepared `pi/` folder into a fresh location on the Pi and run `sh upgrade-ramraid.sh` from that folder. This backs up the software and league and restarts the gateway. [ZIP alternative](pi/README.md#ram-raid-downloads)
-- **Updating the base gateway, mail or news** — Follow the [gateway update and rollback instructions](pi/README.md#updating-a-working-slip-installation-with-mail-and-news). The RAM RAID upgrade alone leaves the installed mail and news modules in place.
+Finish the CD-i call and save any editor changes. Use `upgrade.sh` for the gateway, mail, news, RAM RAID and the LAN editor. The script keeps your settings, league, published maps and editor password. If your Pi already has all the game files including `victory.map`, you can skip extraction. To add them, follow [step 3](#3-prepare-the-files-on-your-computer) first.
+
+**On your computer**, run these commands from the project root. Replace the login and IP address with yours. Each transfer uses a new directory so old source files cannot get mixed in.
+
+```sh
+remote=piuser@10.0.9.126
+work=$(ssh "$remote" 'mktemp -d') &&
+scp -r pi "$remote:$work/" &&
+ssh -t "$remote" "cd '$work/pi' && sh upgrade.sh"
+```
+
+Keep the printed backup path private. It includes your configuration and the pre-upgrade league. This version uses **league schema 7**. Older software needs its matching [database backup for rollback](pi/README.md#rollback).
+
+**Back on the Pi**, check the services you use and watch for the dial tone.
+
+```sh
+sudo systemctl is-active cdi.service
+# If you installed the editor
+sudo systemctl is-active cdi-editor.service
+sudo journalctl -fu cdi.service
+```
+
+Reload the editor in your browser after upgrading. [Upgrade details](pi/README.md#upgrading-an-existing-gateway) · [Hardware results and remaining checks](pi/README.md#hardware-result-for-issue-02)
 
 ## Troubleshooting
 

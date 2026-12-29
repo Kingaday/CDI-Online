@@ -32,7 +32,7 @@ Dell / Lenovo RD02-D400 USB voice modem
          FrogFind · direct sites · Usenet · optional mailbox
 
 Computer ── SSH / SCP ──→ Pi LAN address for installation
-Browser  ── HTTP 8765 ──→ cdi-editor.service ──→ /var/lib/cdi/maps/
+Browser  ── HTTP 8765 ──→ cdi-editor.service ──→ /var/lib/cdi/
 ```
 
 The computer is used for installation, administration and map editing. It can be turned off while the CD-i is online. The LAN address can change with DHCP. On the player, use **10.77.0.1**, the Pi's address inside the private modem connection.
@@ -81,13 +81,15 @@ Each browser call has one league session. The serial login supplies the
 subscriber name. The league retains a SHA-256 digest and never receives
 the password. A game redial skips profile selection. A registration
 form is valid for one browser call. A SQLite transaction creates the
-player and starter maze together. The standings view sums maze values
+player with no mazes and zero power. The standings view sums maze values
 and ranks equal totals together. Players and maze ownership live in
 `/var/lib/cdi/ramraid.db`, outside the installed software directory.
 Profiles are for a trusted modem cable. The dial-in name is not verified.
-Practice links and standalone test reports leave the league unchanged.
+Practice games on the disc and legacy unranked reports leave the league unchanged.
 
-RAM RAID uses `/maze/homepage.html` or `/ram.htm`. The test page at `/maze/launch.htm` or the league challenge page at `/maze/raid.htm` arms the next answer attempt for a space-delimited login and explicit address prompt. A timestamp under `/run/cdi-ramraid` survives the call restart and expires after 180 seconds. After keypad detection, `dial.py` consumes the hint before answering and caps the tone-mode delay at four seconds for that attempt. The UDP handler responds locally to the game's legacy destination. The transit chain still blocks forwarding. Linux handles the IP and UDP checksums and reverse address translation. Missing core assets disable this optional listener. Invalid extra maps are unavailable individually. The serial bridge logs the first request header and traces six-byte face and SBL headers in both directions. It reports incoming UDP checksum status for these transfers. After a valid owner face request, it translates checksums matching the Issue 02 leftover owner bytes to standard UDP before TUN delivery. Linux still validates the packet. The server briefly checks for a queued request from the same peer before resending a repeated fragment. The server logs each fragment sent without logging the subscriber name.
+`web.py` delegates local game requests to `ramraid_web.py`. Each gateway process loads a verified `ramraid.Library` once. Ranked downloads reuse encoded originals, faces and AI. Edited maps are read at ranked redial.
+
+RAM RAID uses `/maze/homepage.html` or `/ram.htm`. The league challenge page at `/maze/raid.htm` arms the next answer attempt for a space-delimited login and explicit address prompt. A timestamp under `/run/cdi-ramraid` survives the call restart and expires after 180 seconds. After keypad detection, `dial.py` consumes the hint before answering and caps the tone-mode delay at four seconds for that attempt. The UDP handler responds locally to the game's legacy destination. The transit chain still blocks forwarding. Linux handles the IP and UDP checksums and reverse address translation. Missing core assets disable this optional listener. Invalid extra maps are unavailable individually. The serial bridge logs the first request header and traces six-byte face and SBL headers in both directions. It reports incoming UDP checksum status for these transfers. After a valid owner face request, it translates checksums matching the Issue 02 leftover owner bytes to standard UDP before TUN delivery. Linux still validates the packet. The server briefly checks for a queued request from the same peer before resending a repeated fragment. The server logs each fragment sent without logging the subscriber name.
 
 Schema version 3 retains challenge history and archives version 2 attempts as unranked. The profile link
 identifies the holding, owner and current browser session. The Pi checks
@@ -95,7 +97,9 @@ the selection, builds the 48-character launch argument and records a
 one-time ticket alongside the selected maze, owner and power values.
 The redial marker carries that ticket across the service restart.
 After carrier and before game login, the Pi verifies the holding again.
-Regular league challenges use both profile faces and unmodified SBL 001.
+Slot 0100 uses fixed Chris and Paul faces. Other slots use the two profile faces.
+A stationary face uses a private copy of SBL 001 with the forward step set
+to zero. Moving faces use the verified original AI.
 The serial checksum correction uses the selected owner. IDs 0101–0106
 select layouts 000–005. Starting a challenge records the connection only.
 
@@ -110,23 +114,40 @@ Standings sum current holdings. Repeat reports return the recorded result.
 Earlier rehearsal records remain in the database but are ineligible
 for redial or scoring. The Pi trusts the local game client.
 
-Schema version 4 adds an active flag to holdings. The optional ranked
-Victory Lane holding uses layout -1 and slot 0100 with fixed faces and the stationary AI patch. Disabling it retires
-the holding from standings, profiles and pending challenges. Historical
-reports retain their original holding IDs and attempt codes.
+Schema version 4 adds an active flag to holdings. Installation and league pages ensure a verified Victory Lane has one active holding unless explicitly deleted. Layout -1 uses slot 0100, fixed faces and stationary movement by default. The first owner is MAINFRAME. The `--reset-victory` command retires the current holding and creates another for MAINFRAME worth 110 in one transaction. Historical reports retain their original holding IDs and attempt codes, so old redials and pending reports cannot win the new holding.
+
+Schema 5 enforces a unique active owner with a partial unique index on `mazes(layout)`. Duplicate holdings are retired using [the migration rules](README.md#ram-raid-league). Inactive rows preserve challenge history. A case-insensitive unique index protects titles. New slots use layout + 101, starting at 0107 and bounded by the four-digit launch field. Slots created in the editor use the standard faces and default to moving targets. The server reads their original bytes from `custom_maps` at redial, so no service restart is needed.
+
+Schema 6 introduced `custom_maps.stationary` for custom slots. At redial a stationary maze gets the same per-download AI change as Victory Lane, including after layout edits. Existing custom mazes keep normal movement. Deleting a maze retires its holding and records it in `deleted_mazes`. Recovery creates a new holding for the previous owner. The active holdings determine standings and eligibility for pending raids.
+
+The current schema (7) stores movement settings in `maps.stationary` for all slots. Changing maze settings retires the holding and creates a fresh one for the same layout. The editor checks the submitted revision before saving. Player management uses a separate roster revision covering the players and their holdings. Retiring a player clears the login and reserves the internal ID for past reports. Active and recoverable holdings transfer to a chosen successor in one transaction. If the original owner of 0100 has been removed, an explicit reset prefers the first surviving computer by ID, then a human.
 
 ## Maze editor and published layouts
 
 At ranked redial, `Session.start` reads a published override for that layout
-if present. The game server keeps the compressed bytes for that call.
-The packaged map digests still apply to the unmodified originals. The
-standalone test bypasses overrides. The editor runs separately
+if present. For moving faces on custom layouts or slot 0100, `ramraid.face_patrol` checks the route against the collision grid and adds turn markers to a download copy when needed. The game server keeps the compressed bytes for that call.
+
+The editor previews routes via `POST /patrol`. The response maps `face` and enemy spawn coordinates to lists of grid points. The Pi reserves traced enemy paths when generating automatic face turns. The editor checks custom routes against shared turns, switches and unmodified disc patrols.
+The browser validates each drawn segment against the compiled collision grid.
+Manual turns live in the exported NavGrid. The editor retraces them when
+opening a league design or importing a map. No extra database field is needed.
+
+| Editor component | Responsibility |
+|---|---|
+| `editor_server.py` | Serves the LAN editor, validates requests and applies revisions, map overrides and league transactions. |
+| `editor/maps.py` | Decodes map records and builds the editor page with disc templates and scripts. |
+| `editor/mazes.html` and `editor/mazes.js` | Interface, canvas, editing tools, history and file actions. |
+| `editor/model.js` | Validates projects and edits placements, edges and linked passages. |
+| `editor/native.js` | Compiles native maps, including collision, visibility, switches and shared navigation directions. |
+| `editor/patrol.js` | Selects sprites, requests previews and draws patrols. |
+| `editor/league.js` | Manages drafts, published designs, maze settings and player accounts. |
+
+The packaged map digests still apply to the unmodified originals. The editor runs separately
 as the cdi user under `cdi-editor.service` on a private IPv4 address.
 The installer generates a separate password and systemd loads it from
 `/etc/cdi-editor.password`. The server enforces the local subnet and
 HTTP Basic authentication. It checks Host, Origin and the
-previous layout digest before accepting a write. Only fixed slot IDs map
-to filenames. The CD-i interface has no editor route.
+revision of the design and holding before replacing or deleting a maze. The editor service has write access to `/var/lib/cdi/` for SQLite transactions and overrides. Systemd blocks `/etc/cdi.toml`. The browser receives player IDs and names, excluding subscriber hashes. An authenticated `POST /slots` validates the native map, title, owner, power and face option and creates the design and holding in one transaction. File names are derived from database layout IDs. The CD-i interface has no editor route.
 
 ## How the Pi handles links
 
@@ -150,9 +171,9 @@ The [journal guide](README.md#reading-the-web-journal) explains what the gateway
 
 ## Source and installed files
 
-The full source folder is `pi/`. A basic Git archive omits private assets. The two RAM RAID upgrade archives include game assets and the editor but omit the fresh installer and the gateway service unit. Both services run installed copies. Editing files in the transfer folder has no effect until they are installed.
+Both installers use the complete `pi/` folder. Private assets live in the optional `ramraid-data/` directory. Both services run installed copies. Editing the transfer folder has no effect until the files are installed.
 
-| File in the package | Installed location | Role |
+| Source file | Installed location | Role |
 |---|---|---|
 | `cdi.service` | `/etc/systemd/system/cdi.service` | Active SLIP service, privileges, startup, cleanup and retry. |
 | `network` | `/opt/cdi/network` | Shell script for the virtual interface, addresses, NAT and firewall. Records successful setup in `/run/cdi-gateway.active`. |
@@ -161,16 +182,17 @@ The full source folder is `pi/`. A basic Git archive omits private assets. The t
 | `gateway.py` | `/opt/cdi/gateway.py` | Configuration, DNS, listener startup and modem handoff. |
 | `league.py` | `/opt/cdi/league.py` | SQLite registration, computer players, holdings, ranking and local league pages. |
 | `ramraid.py` | `/opt/cdi/ramraid.py` | Verify private files under `ramraid-data/`, encode the map and answer fragment requests. |
+| `ramraid_web.py` | `/opt/cdi/ramraid_web.py` | Local game routes, launch pages, redial controls and score report validation. |
 | `web.py` | `/opt/cdi/web.py` | HTTP, FrogFind, direct sites and upstream checks. |
 | `dial.py` | `/opt/cdi/dial.py` | Serial modem control, login prompts, SLIP framing, TUN exchange and timestamped events. |
 | `tone.py` | `/opt/cdi/tone.py` | Voice-mode dial tone and keypad digit detection. |
 | `example.toml` | Copied to `/etc/cdi.toml` | Configuration template. The installed file holds actual settings. Protect any real mailbox credentials. |
 | `preflight.py` | `/opt/cdi/preflight.py` | Checks local settings, TUN, routes and the serial port. Sends modem initialization commands. Run with the service stopped. |
 | `cdi-editor.service` | `/etc/systemd/system/cdi-editor.service` | Independent LAN editor service. Loads the generated password from `/etc/cdi-editor.password` and optional address from `/etc/cdi-editor.env`. |
-| `ramraid-data/` | `/opt/cdi/ramraid-data/` | Ten original maps, two faces, AI and optional Victory Lane. Regular league slots use the first six maps. |
-| `upgrade-ramraid.sh` | Installer folder only | Tests and backs up an existing gateway and league, then updates game support, web, modem, network and editor files. |
+| `ramraid-data/` | `/opt/cdi/ramraid-data/` | Ten original maps, two faces, AI and generated Victory Lane. Regular league slots use the first six maps. |
+| `upgrade.sh` | Installer folder only | Backs up software, settings and league data and updates the entire installation. |
 | `editor_server.py` and `editor/` | `/opt/cdi/` | LAN editor on TCP 8765, started at boot by `cdi-editor.service`. The browser compiles maps. The Pi validates them and atomically replaces files in `/var/lib/cdi/maps/`. |
-| `install-ramraid.sh` | Installer folder only | Shared editor and game asset installation for setup and upgrades. |
+| `install.sh` | Installer folder only | Shared source checks and installation functions for the gateway, game and editor. |
 | `setup.sh` | Installer folder only | Fresh installation, dependencies, tests, service account, file copies and preflight. |
 | `tests/test_ramraid.py`, `test_league.py`, `test_challenge.py`, `test_scoring.py` | Installer folder only | Downloads, redial, profiles, scores, transfers and migration tests. |
 | `tests/test_editor.py` | Installer folder only | LAN access checks, layout publishing, restoration and redial tests. |
@@ -207,13 +229,11 @@ The full source folder is `pi/`. A basic Git archive omits private assets. The t
 | `research/disc.py` | Reads the Issue 02 root directory and optionally extracts `cdi_app.bin`. |
 | `research/trace.py` | Checks the executable's hash, finds byte patterns and disassembles 68000 code using Capstone. |
 | `research/ramraid.py` | Inspects the game programs and launch links on the original disc. |
-| `research/package_ramraid.py` | Extracts game assets into `pi/ramraid-data/` or builds a private upgrade in `dist/`. |
-| `research/mazes.py`, `research/victory.js`, `research/test_native.py` | Build the offline editor, generate Victory Lane and check the map compiler using shared `pi/editor/` resources. |
+| `research/extract_ramraid.py` | Extracts game assets into `pi/ramraid-data/` and compiles Victory Lane. |
+| `research/victory.js`, `research/test_native.py` | Generate Victory Lane and check the map compiler using shared `pi/editor/` resources. |
 | Top-level `README.md` | Wiring, installation, first call and everyday use. |
 | `RESEARCH.md` | Reverse-engineering notes, offsets and protocol evidence. |
 | `IMG_0467.MOV`, `IMG_6556.MOV` | Version 1 dialing footage and the later Version 2 browser test. Both recordings stay outside Git. |
-| `dist/cdi-pi.zip` | Optional archive of committed Pi sources without private game assets. |
-| `dist/cdi-ramraid.zip`, `dist/cdi-ramraid-victory.zip` | Private upgrade packages with disc assets. Keep these out of Git. |
 
 ### Build and test
 
@@ -221,14 +241,12 @@ Run from the repository root. The base suite runs without hardware or network ac
 
 ```sh
 (cd pi && python3 -m unittest -v)
-for file in pi/network pi/setup.sh pi/install-ramraid.sh pi/upgrade-ramraid.sh; do
+for file in pi/network pi/setup.sh pi/install.sh pi/upgrade.sh; do
     sh -n "$file" || exit 1
 done
-mkdir -p dist
-git archive --format=zip -o dist/cdi-pi.zip HEAD:pi
 ```
 
-The basic archive uses the committed revision. For private upgrades, place your raw Issue 02 ISO in the project root and run `python3 -m research.package_ramraid`. Add `--victory` for the optional test layout. Both commands use the working tree and test the unpacked archive. The Victory Lane build and `python3 -m unittest research.test_native` also require Node.js 18+.
+With a raw Issue 02 ISO in the project root, run `python3 -m research.extract_ramraid` to prepare game assets. Extraction compiles Victory Lane. Both extraction and `python3 -m unittest research.test_native` require Node.js 18+. Keep the ISO and the generated `pi/ramraid-data/` directory out of commits. Use a clean checkout without assets to verify that the gateway can still run independently of RAM RAID.
 
 ## Operating notes
 
@@ -263,7 +281,7 @@ sudo systemctl restart cdi.service
 
 ## Evidence and limits
 
-The [Issue 02 hardware results](README.md#hardware-result-for-issue-02) cover the Aberdeen SLIP connection, FrogFind homepage, Goto and hybrid link handling, Mixmin reading and posting, eclipso mail, RAM RAID downloads, a ranked transfer and LAN editor access. The gateway also worked after the [configuration cleanup](README.md#configuration). The original server addresses still route to the Pi without changing the disc.
+The [Issue 02 hardware results](README.md#hardware-result-for-issue-02) cover the Aberdeen SLIP connection, FrogFind homepage, Goto and hybrid link handling, Mixmin reading and posting, eclipso mail, RAM RAID downloads, a ranked transfer, LAN editor access, custom face patrols and an initial Bug and Drone patrol check. Other enemy types and recovery after combat still need hardware testing. The gateway also worked after the [configuration cleanup](README.md#configuration). The original server addresses still route to the Pi without changing the disc.
 
 Offline tests cover the prompt sequence, POP3 credential handling, web routing, mail, news, league scoring, game downloads and editor operations. They use simulated upstream services. Issue 02 can still display “letter truncated”. The Version 1 footage does not establish a successful IP session.
 

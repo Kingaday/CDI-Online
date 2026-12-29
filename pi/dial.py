@@ -72,7 +72,7 @@ def expect(port, token, seconds):
 REDIAL = Path('/run/cdi-ramraid/next')
 
 
-def arm_redial(ticket='test'):
+def arm_redial(ticket):
     # Publish both fields together, even if the modem drops immediately.
     tmp = REDIAL.with_suffix('.' + secrets.token_hex(6))
     tmp.write_text(f'{time.monotonic()} {ticket}', encoding='ascii')
@@ -85,8 +85,8 @@ def take_redial():
         text = REDIAL.read_text(encoding='ascii')
         REDIAL.unlink()
         timestamp, _, ticket = text.partition(' ')
-        if 0 <= time.monotonic() - float(timestamp) < 180:
-            return ticket or 'test'
+        if ticket and 0 <= time.monotonic() - float(timestamp) < 180:
+            return ticket
         return False
     except (FileNotFoundError, ValueError):
         return False
@@ -263,7 +263,7 @@ def call(cfg, probe=False, on_login=None, on_challenge=None):
             with open('/dev/net/tun', 'r+b', buffering=0) as tun:
                 fcntl.ioctl(tun, 0x400454ca, struct.pack('16sH22x', b'cdi0', 0x1001))
                 owners = None
-                if game and ticket != 'test':
+                if game:
                     owners = on_challenge(ticket)
                 subscriber = login(port, cfg, game)
                 if on_login and not game:

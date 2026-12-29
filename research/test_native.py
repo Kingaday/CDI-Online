@@ -1,19 +1,14 @@
 """Offline compiler checks. Requires the Issue 02 image and Node.js 18+."""
 import base64
 import json
-from pathlib import Path
-import subprocess
 import unittest
 
-from .mazes import decode, disc_data
-
-HERE = Path(__file__).resolve().parents[1] / 'pi' / 'editor'
+from pi.editor.maps import decode
+from .extract_ramraid import disc_maps, run_compiler
 
 
 def run_js(source):
-    scripts = [HERE.joinpath(n).read_text() for n in ('model.js', 'native.js')]
-    program = '\n'.join(['const data = ' + json.dumps(disc_data()) + ';', *scripts, source])
-    return subprocess.check_output(['node'], input=program, text=True)
+    return run_compiler(disc_maps(), source)
 
 
 class NativeMapTests(unittest.TestCase):
@@ -77,6 +72,79 @@ console.log(JSON.stringify([p,Buffer.from(bytes).toString('base64')]));
                 self.assertCountEqual(expected, actual)
             else:
                 self.assertEqual(expected, actual)
+
+    def test_face_patrol(self):
+        run_js("""
+const assert=require('node:assert/strict');
+const maze=blank();
+edit(maze,'o8',null,[20,20],1);
+const route=patrol=>exportMap({...maze,patrol}).bytes;
+const start=[20,20];
+const shuttle=route([start,[20,22],[20,18],start]);
+assert.equal(nativeTables(shuttle).objects[1][3],3);
+assert.equal(shuttle[NAV+20*64+20],0);
+assert.equal(shuttle[NAV+22*64+20],7);
+assert.equal(shuttle[NAV+18*64+20],3);
+const square=route([start,[22,20],[22,22],[20,22],start]);
+assert.equal(square[NAV+20*64+20],1);
+assert.equal(square[NAV+20*64+22],3);
+assert.equal(square[NAV+22*64+22],5);
+assert.equal(square[NAV+22*64+20],7);
+const diagonal=route([start,[22,22],start]);
+assert.equal(diagonal[NAV+22*64+22],6);
+assert.throws(()=>route([start,[22,21],start]),/diagonal/);
+assert.throws(()=>route([start,[22,20]]),/close the patrol/);
+assert.throws(()=>route([start,[22,20],[21,20],[21,22],[20,22],start]),/Conflicting/);
+edit(maze,'wall',[21,18],[21,23]);
+assert.throws(()=>route([start,[22,20],start]),/Wall or door/);
+edit(maze,'d26',null,[21,18.5]);
+linkPassage(maze,0,[21,19],[21,21]);
+assert.throws(()=>route([start,[22,20],start]),/Wall or door/);
+""")
+
+    def test_enemy_routes(self):
+        run_js("""
+const assert=require('node:assert/strict');
+const maze=blank();
+edit(maze,'o8',null,[40,40],1);
+maze.patrol=[[40,40],[42,40],[40,40]];
+maze.enemyPatrols={};
+const kinds=[9,16,58,3002,3005,3006,9];
+kinds.forEach((kind,i)=>{
+  const x=6+5*i;
+  edit(maze,'o'+kind,null,[x,10],1);
+  if(data.patrolHold.includes(kind))maze.objects.at(-1)[4]=15;
+  maze.enemyPatrols[x+',10']=[[x,10],[x,14],[x+2,14],[x+2,10],[x,10]];
+});
+const {bytes}=exportMap(maze);
+const {objects}=nativeTables(bytes);
+kinds.forEach((kind,i)=>{
+  const x=6+5*i;
+  assert.deepEqual(objects[i+2],[kind,x*64,640,3,7]);
+  assert.equal(bytes[NAV+10*64+x],3);
+  assert.equal(bytes[NAV+14*64+x],1);
+  assert.equal(bytes[NAV+14*64+x+2],7);
+  assert.equal(bytes[NAV+10*64+x+2],5);
+});
+assert.equal(bytes[NAV+40*64+40],1);
+assert.deepEqual(exportMap(clone(maze)).bytes,bytes);
+assert.match(edit(maze,'move',[6,10],[5,10]),/Reset/);
+edit(maze,'erase',null,[6,10]);
+assert.ok(!maze.enemyPatrols['6,10']);
+assert.deepEqual(nativeTables(exportMap(maze).bytes).objects[2],[16,704,640,3,7]);
+const clash=blank();
+edit(clash,'o8',null,[10,10],1);
+edit(clash,'o9',null,[12,12],1);
+clash.patrol=[[10,10],[14,10],[10,10]];
+clash.enemyPatrols={'12,12':[[12,12],[12,10],[12,12]]};
+assert.throws(()=>exportMap(clash),/Patrol conflict/);
+clash.enemyPatrols['12,12']=[[12,12],[12,8],[12,12]];
+assert.equal(exportMap(clash).bytes[NAV+10*64+12],0);
+for(const id of [3001,3004]){
+  clash.objects[2][0]=id;
+  assert.throws(()=>exportMap(clash),/Invalid RAM RAID project/);
+}
+""")
 
     def test_invalid_export(self):
         run_js("""

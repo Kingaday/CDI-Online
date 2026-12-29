@@ -178,7 +178,99 @@ function compileLayout(project) {
   tables(bytes,project.objects,switches,Uint8Array.of(7,0,73,78,71,83,0,0));
   return bytes;
 }
-function exportMap(project) {
+// Only corners need a NavGrid direction. Straight crossings may be shared,
+// but a grid point cannot tell a sprite to take two different turns.
+function samePoint(a,b){return a[0]===b[0] && a[1]===b[1];}
+const headingSteps=[[0,0],[1,0],[1,1],[0,1],[-1,1],[-1,0],[-1,-1],[0,-1],[1,-1]];
+function clearStep(bytes,x,y,heading,step){
+  const [dx,dy]=headingSteps[heading];
+  for(let j=step;j<=64;j+=step){
+    const sx=Math.floor(x*4+dx*j/16), sy=Math.floor(y*4+dy*j/16);
+    if(sx<0||sy<0||sx>=256||sy>=256||movement(bytes,sx,sy))return false;
+  }
+  return true;
+}
+function writePatrol(bytes,sprite,index,route,shared,partial){
+  const closed=samePoint(route[0],route.at(-1)), step=data.patrolSteps[sprite[0]];
+  requireMap(partial||closed,'Please close the patrol for '+labels['o'+sprite[0]]+' at '+route[0]+'.');
+  const visits=new Map();
+  let first, previous, steps=0;
+  const states=new Set();
+  for(let i=1;i<route.length;i++){
+    let [x,y]=route[i-1];
+    const dx=route[i][0]-x, dy=route[i][1]-y;
+    const length=Math.max(Math.abs(dx),Math.abs(dy));
+    requireMap(length && (!dx || !dy || Math.abs(dx)===Math.abs(dy)),
+      'Use horizontal, vertical or 45° diagonal segments.');
+    const u=Math.sign(dx), v=Math.sign(dy);
+    const heading=headingSteps.findIndex(([a,b])=>a===u && b===v);
+    if(!first)first=heading;
+    for(let n=0;n<length;n++){
+      requireMap(++steps<=4096,'Patrol exceeds 4096 grid steps.');
+      const cell=y*64+x;
+      const state=cell*8+heading;
+      requireMap(!states.has(state),'The patrol already repeats at '+[x,y]+'. Close it earlier.');
+      states.add(state);
+      if(previous){
+        const direction=previous===heading?0:heading;
+        if(!visits.has(cell))visits.set(cell,direction);
+        else requireMap(visits.get(cell)===direction,'Conflicting turns at '+[x,y]+'. Choose another path.');
+      }
+      requireMap(clearStep(bytes,x,y,heading,step),'Wall or door near '+[x+u,y+v]+'. Choose a clear path.');
+      x+=u;y+=v;previous=heading;
+    }
+  }
+  const origin=route[0][1]*64+route[0][0];
+  if(closed){
+    // A shuttle may cross its starting point in both directions.
+    if(visits.has(origin))requireMap(!visits.get(origin)&&previous===first,'Conflicting turns at the start.');
+    else visits.set(origin,first);
+  }
+  for(const [cell,turn] of visits){
+    const old=bytes[NAV+cell], x=cell%64, y=cell>>6;
+    requireMap(!shared.has(cell)||shared.get(cell)===turn,
+      'Patrol conflict at '+[x,y]+'. Another route needs a different direction.');
+    shared.set(cell,turn);
+    if(old===turn || (!turn && old>=16))continue;
+    if(old){
+      let reserved=old>8;
+      for(let j=0;j<16;j++)if(movement(bytes,4*x+j%4,4*y+(j>>2))===2)reserved=true;
+      requireMap(!reserved,'Reserved navigation cell at '+[x,y]+'. Route around it.');
+    }
+    bytes[NAV+cell]=turn;
+  }
+  const view=new DataView(bytes.buffer), record=RECORDS+2+index*10;
+  view.setUint16(record+6,first);
+  if(data.patrolHold.includes(sprite[0]))view.setUint16(record+8,sprite[4]&~8);
+}
+
+// Protect existing disc patrols even if the user edits only one object.
+// Stop at a blocked path. The preview only shows complete cycles.
+function protectOriginals(bytes,project,shared){
+  for(const sprite of project.objects){
+    const [kind,x,y,f,flags]=sprite;
+    if(!data.patrolSteps[kind] || routeFor(project,patrolKey(sprite)) ||
+       (data.patrolHold.includes(kind)&&(flags&8)))continue;
+    let cell=x/64+y, heading=f;
+    const visited=new Map(), seen=new Set();
+    while(true){
+      const state=cell*8+heading;
+      if(seen.has(state)){
+        for(const [pos,turn] of visited)shared.set(pos,turn);
+        break;
+      }
+      seen.add(state);
+      if(!clearStep(bytes,cell%64,cell>>6,heading,data.patrolSteps[kind]))break;
+      const [dx,dy]=headingSteps[heading];
+      cell+=dx+dy*64;
+      const nav=bytes[NAV+cell];
+      if(nav>8&&nav<16)break;
+      visited.set(cell,nav<16?nav:0);
+      if(nav && nav<16)heading=nav;
+    }
+  }
+}
+function exportMap(project,partial=false) {
   validate(project);
   requireMap(project.doors.length<=40,'The game allocates 40 switch records.');
   const sprites=project.objects.filter(o=>o[0]!==1&&o[0]!==8).length;
@@ -194,6 +286,14 @@ function exportMap(project) {
   for(const [id,x,y] of project.objects) {
     requireMap(x>64&&y>64&&x<4032&&y<4032&&!movement(bytes,x>>4,y>>4),
       labels['o'+id]+' at '+[x/64,y/64].join(', ')+' is blocked or outside. Move it before exporting.');
+  }
+  if(project.patrol || project.enemyPatrols){
+    const shared=new Map();
+    if(index>=0)protectOriginals(bytes,project,shared);
+    project.objects.forEach((sprite,i)=>{
+      const route=routeFor(project,patrolKey(sprite));
+      if(route)writePatrol(bytes,sprite,i,route,shared,partial);
+    });
   }
   return {bytes,index};
 }

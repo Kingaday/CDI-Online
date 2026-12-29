@@ -138,7 +138,7 @@ Disc analysis and hardware tests confirmed both practice launches, a network red
 
 ### Issue 02 launch argument and power
 
-The network example in `cdi_app` and the Pi’s standalone test pass this
+The network example in `cdi_app` and the retired standalone test used this
 48-character argument to `file:/cgi-bin/script1?`. Spaces here separate
 eight-character blocks. Offsets are zero-based and inclusive. League launches replace the maze number, date fields, player, owner and initial power, then recalculate the five check digits.
 
@@ -211,12 +211,14 @@ the caller's identity. The original league scoring rules remain unknown.
 
 ### Local league experiment
 
+Unique ownership, zero initial power and assignment of new mazes in the LAN editor are local design decisions. New mazes use the four-digit network ID field starting at 0107. Local tests covered launch, redial, map transfer and scoring for 0107. Later hardware checks used editor-created copies of Victory Lane. The numeric slot depends on the local league.
+
 The CD-i 450 successfully selected MAINFRAME and launched Digital Fortress
 after redial. That run ended without a win. The local rule awards the maze
 when a submitted rating reaches its value (minimum 100). The maze keeps
 its value on transfer. This is a reconstruction choice. The 450 completed the Victory Lane
 rehearsal and then a real ranked transfer. The rehearsal was retired after
-that test. The standalone unranked game uses the original launch argument.
+that test. The standalone launch was retired. Standard extraction now compiles Victory Lane as a 110-power league maze initially owned by MAINFRAME. See the [reset procedure](pi/README.md#victory-lane).
 
 ### What the 36-character result contains
 
@@ -272,7 +274,7 @@ The inferred six-byte request header contains a packet ID, command and two two-b
 
 ### Pi launch and redial experiments
 
-Both practice links worked from the Pi homepage. In the December 27 log,
+Both practice links worked on the early Pi homepage. The current setup leaves those links on the disc menu. In the December 27 log,
 the browser hung up at 09:47:04. The game dialled at 09:47:38, connected
 at 09:48:00 and the Pi received a line during login. No complete password
 line arrived in the following 15 seconds. The line contents were not logged.
@@ -324,7 +326,7 @@ repeats the value. One followed by count emits zeros. Other bytes are literal.
 Zero-length runs align the stream without expanding into the next buffer.
 The disc's `level000.map` becomes 49 blocks and decodes to 51,200 bytes.
 
-The two face loops at `0x42b06` and `0x42c06` copy raw fragments. The standalone test
+The two face loops at `0x42b06` and `0x42c06` copy raw fragments. Victory Lane
 uses the local play files `chris.fce` and `paulc.fce` in the same buffer order
 as `0x12a6` and `0x12c8`. The example's SBL ID is 001. Its download loop
 at `0x429fa` writes directly into a 32 KiB allocation. Serve only the verified
@@ -404,6 +406,52 @@ Following the report link at 12:14:23 produced `RAM RAID report /cgi-bin/gamend.
 The player saw 160 on the report page. The journal omits the rating
 and raw query. This standalone test did not create a league entry.
 
+### Moving face routes
+
+The live face calls the step routine at `0x1fa6`, then calls the callback at
+offset `0x20` with D0 zero at `0x1fae`. The binding at `cdi_game 0x1cbc`
+points to `0x41564`. At multiples of 64 on both axes this callback checks
+NavGrid. With this mask, bytes 1–8 set the heading and a zero keeps the
+current heading. The forward routine changes position without consulting
+MoveGrid. Simulating those two callbacks produces closed routes on disc
+maps 000–005 and 008. Victory Lane starts at (42,32) facing +X with no
+turns. Step 14 enters a blocked sample, and step 16 reaches the wall.
+
+For a moving face without a safe cycle the Pi tries a short patrol on the
+download copy. On Victory Lane this starts with heading 3 and uses heading
+7 at (42,33) and 3 at (42,31). Offline replay covers 320 steps. The user confirmed the automatic patrol on hardware.
+The user also confirmed a hand-drawn face route on the CD-i 450.
+
+### Enemy patrols
+
+The allocation branches at `cdi_game 0x7982–0x7bbe` associate map types with
+class 1 subtypes. Following the dispatch table at `level02.cai 0x64` identifies
+the following calls through slot `0x20` after forward movement.
+
+| Enemy | Map ID | Subtype | Step | Example callback load |
+|---|---:|---:|---:|---|
+| Bug | 9 | 3 | 4 | `0x36d8` |
+| Crash | 16 | 4 | 8 | `0x225a` |
+| Boy | 58 | 7 | 4 | `0x4082` |
+| Girl | 3002 | 6 | 4 | `0x2b5a` |
+| Surfer | 3005 | 8 | 16 | `0x1448` |
+| Drone | 3006 | 2 | 8 | `0x17d8` |
+
+Bug, Boy and Girl check sprite byte `0x69` before advancing. The loader
+copies bit 3 from the placement mask. An explicit patrol clears this bit
+while retaining difficulty flags. No equivalent grid patrol was found for
+Mine or Virus. The preview traces unconditional turns. Other AI states can
+interrupt movement or read flagged turns, including masks `0x10` for Surfer
+and `0x40` or `0x50` for Drone. Offline tests covered the six supported patrol types. A Digital Fortress
+test changed the Drone at (39,30) and kept the other traced routes unchanged.
+
+The first [Patrol Lab test](pi/README.md#face-and-enemy-patrols) on the
+CD-i 450 looked good to the tester. The plan used a Bug shuttle and a
+Drone square in a copy of Victory Lane, with the face stationary. This
+was a visual check. Repeat each enemy type separately, then observe
+whether combat interrupts its route and whether it returns to patrol.
+The first check did not establish those behaviours.
+
 ### Reproduce from the raw ISO
 
 Run from the repository root with the image and [Capstone environment](#reproduce) prepared. Only the disassembly commands need Capstone. Addresses above are hexadecimal module offsets. The symbol tables in `game/debug` are useful for names, but some code addresses differ from the shipped executables.
@@ -417,13 +465,10 @@ python3 research/ramraid.py
 
 ### Inspect and edit the ten disc mazes
 
-The [Pi editor](pi/README.md#league-maze-editor) and offline generator share
-the decoder, interface and compiler in `pi/editor/`. Only the Pi editor can
-publish to ranked layouts.
-
-Run `python3 research/mazes.py` from the repository root and open the generated
-`ramraid-maps.html` locally. The editor embeds the ten original maps for local export and is
-excluded from Git. It needs no server or Pi changes. Compare 000 with Practice
+The [Pi editor](pi/README.md#league-maze-editor) uses the decoder, interface and
+compiler in `pi/editor/`. Run `python3 -m research.extract_ramraid` at the
+repository root and [install the extracted files](pi/README.md#ram-raid-downloads).
+Open the LAN editor on port 8765 and select **Use disc template…**. Compare 000 with Practice
 Arena and 002 with More Practice, as selected by the links in `GAME.HTM`.
 
 The parser at `cdi_game` offset `0x770a` reads a big-endian word count at
@@ -435,7 +480,7 @@ The editor interprets nonzero bytes in the first two 64 × 64 blocks as vertical
 and horizontal edges respectively. This gives continuous outlines in level 000.
 All recorded coordinates are multiples of 64. Markers use X/64 and Y/64 directly.
 All 481 object coordinates fall clear of wall edges without an extra half-cell
-offset. Victory Lane confirmed the straight layout on hardware. More complex edits remain untested.
+offset. Victory Lane confirmed the straight layout on hardware. The custom patrol tests also used this corridor. Complex rebuilt geometry still needs separate checks.
 
 #### Object and switch overlays
 
@@ -462,20 +507,24 @@ Its gameplay role is unconfirmed. Maps 000 and 005 have all three key colours.
 
 #### Create a maze
 
-Choose **New maze** for a perimeter and a player start, or choose **Disc maps**
+Choose **New blank maze** for a perimeter and a player start, or choose **Use disc template…**
 to edit an independent copy. Drag with **Draw wall** to add straight runs.
 Select a palette row to place items or doors. Its checkbox controls visibility.
 **Move** drags an object. **Erase** removes the door first and leaves a wall
 that can be removed separately. Use the zoom buttons for precise placement.
 Undo and redo work with Cmd-Z and Shift-Cmd-Z on Mac or Ctrl-Z and Ctrl-Shift-Z.
 
-**Save JSON** downloads a local `*.ramraid.json` project. **Open JSON** reads
-that project back. The offline editor has no automatic storage. The LAN
-editor also accepts a compatible raw map via **Open JSON / .map**.
-Neither version writes to the disc image.
+**Download… → Save project (.json)** downloads a local `*.ramraid.json` project. **Open file**
+reads that project or a compatible native map. Publishing replaces a league
+layout on the Pi. The disc image stays unchanged.
 
 The `ramraid-1` format stores a name, edge IDs, five-word object records and
-a door list. Each door contains a type, control edges and optionally the two
+a door list. Its optional `patrol` contains grid coordinates beginning at
+the face and returning there for a completed loop. Optional `enemyPatrols`
+uses the same arrays keyed by starting coordinates such as `39,30`.
+The editor writes the initial heading into each sprite record and turn directions into NavGrid.
+A straight crossing is possible when neither path needs a turn. A single
+cell cannot turn sprites differently on successive visits. Each door contains a type, control edges and optionally the two
 edges bounding its passage. Vertical IDs are `64*y+x`. Horizontal IDs add
 4096. Object coordinates retain the game's units. New objects use mask 7
 and the selected facing code. Original switches with multiple edges stay
@@ -495,9 +544,10 @@ level the editor restores its links. Otherwise link any missing passages.
    `0x1666e`. Leave spare sprites for effects and projectiles.
 3. Choose **Export .map** for a raw 51,200-byte file. Save JSON separately
    to keep the editable project.
-4. In the LAN editor, select the league destination **before** editing.
-   **Publish to Pi** writes the compiled replacement under `/var/lib/cdi/maps/`.
-   The next ranked download uses it. **Restore original** removes that override.
+4. To create a separate league maze, choose **Add to league…** and assign its owner and power. The optional **Stationary face** setting applies the Victory Lane movement change at download time. It lives in the league database, outside the map file. **Edit maze settings** can change it on any league maze. These settings and **Manage players** are local administration features.
+5. To replace a design, select the league destination **before** editing.
+   **Save league changes** writes the compiled replacement under `/var/lib/cdi/maps/`.
+   The next ranked download uses it. **Reset design** removes that override.
    Exporting a file alone leaves the league unchanged.
 
 The initialization code at `cdi_game` offsets `0x6f00–0x6f56` assigns the
@@ -538,8 +588,7 @@ if the one-byte limit is exceeded. Visibility is estimated using rays between
 perimeter cell centres. New layouts omit optional AI steering hints and use
 zero padding after the common marker. These are engineering choices. Original
 visibility generation, AI behaviour and padding semantics remain uncertain.
-Victory Lane loaded on hardware. Other custom layouts need individual
-testing. The editor exports uncompressed files. The Pi compresses them
+Victory Lane and patrol variants loaded on hardware. Other custom layouts need individual testing. The editor exports uncompressed files. The Pi compresses them
 when preparing a game download.
 
 Run `python3 -m unittest research.test_native` from the repository root with
@@ -547,5 +596,5 @@ the Issue 02 ISO and Node.js 18+ available. Tests compare all ten unedited
 exports with their source bytes and independently force a rebuild, comparing
 collision samples at x and y 5 through 250 inclusive. They also verify
 conditional switch numbers, object edits, a custom passage, invalid input and
-Python decoding of a generated binary. The outer collision band varies on
+Python decoding of a generated binary. Route tests also cover shuttles, diagonals, multiple enemies, shared crossings, conflicting turns and blocked segments. The outer collision band varies on
 the disc and is deliberately excluded from the interior comparison.

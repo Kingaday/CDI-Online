@@ -34,4 +34,4 @@ favorites = [
 ]
 limit = 131072 # Bytes per response or incoming post (128 KiB)
 # Set a public sender address to enable Usenet posting. Empty keeps reading only.
-post_as = "kingaday@cd-online.co.uk"
+post_as = ""

@@ -10,6 +10,7 @@ class MazeRun {
     this.keys=new Set();
     this.sprites=[];
     this.power=0;this.health=100;
+    this.weapon=1;this.ammo=[50,0,0];this.shots=0;this.fired=0;
     this.time=this.cooldown=this.flash=this.hurt=this.messageUntil=0;
     this.outcome='';
     const {objects,switches}=nativeTables(bytes);
@@ -103,7 +104,11 @@ class MazeRun {
   }
   fire(){
     if(this.cooldown>0||this.outcome)return;
-    this.cooldown=.22;this.flash=.08;this.sound(3);
+    this.cooldown=.22;this.flash=.08;
+    this.shots++;this.fired=this.weapon;
+    // Show native inventory counts but allow preview shots even at zero.
+    if(this.ammo[this.weapon-1])this.ammo[this.weapon-1]--;
+    this.sound(this.weapon+2);
     const dx=Math.cos(this.angle),dy=Math.sin(this.angle);
     let limit=this.ray(dx,dy).t, hit;
     for(const o of this.sprites){
@@ -156,6 +161,9 @@ class MazeRun {
       if(o.id===2013)this.power+=10;
       else if(o.id===2023)this.power=Math.max(0,this.power-10);
       else if(o.id===2012)this.health=Math.min(100,this.health+25);
+      else if(o.id===2007)this.ammo[0]+=20;
+      else if(o.id===2048)this.ammo[1]+=3;
+      else if(o.id===2046)this.ammo[2]+=10;
       else if([5,6,13].includes(o.id))this.keys.add(o.id);
       // Class 1 and 2 pickup callbacks in level02.cai.
       this.sound(({2013:35,2023:36,5:33,6:33,13:33,2007:29,2046:31,2048:27,2012:53})[o.id]);

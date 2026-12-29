@@ -37,14 +37,33 @@ class PlayTests(unittest.TestCase):
         view = (ROOT / 'pi/editor/play_view.js').read_text().split('// Schematic fallback')[0]
         run_js(view + 'const bank=' + art.decode() + ';' + """
 const assert=require('node:assert/strict');
+const draws=[];
 const document={createElement(){
   return {getContext:()=>({
+    drawImage:(tile,...coords)=>draws.push([tile.width,tile.height,...coords]),
+    clearRect(){},save(){},restore(){},translate(){},scale(){},
     createImageData:(w,h)=>({data:new Uint8ClampedArray(w*h*4)}),
     putImageData:image=>assert.ok(image.data.some(value=>value>0))
   })};
 }};
 const art=discArt(bank);
 assert.equal(Object.keys(bank.walls).length,29);
+assert.equal(Object.keys(bank.hud).length,22);
+for(const [w,h,b] of Object.values(bank.hud))assert.equal(atob(b).length,w*h);
+assert.equal(discArt({...bank,hud:null}).cockpit,null);
+for(const weapon of [1,2,3]){
+  draws.length=0;
+  art.cockpit(document.createElement().getContext(),{
+    weapon,health:100,power:160,ammo:[49,2,10],keys:new Set([13,5,6]),
+    fired:weapon,flash:.05,cooldown:.18,shots:1
+  });
+  assert.deepEqual(draws.slice(0,4),[[384,40,0,1],[32,178,352,40],[384,65,0,214],[28,178,0,40]]);
+  assert.deepEqual(draws[10],[28,16,248,226]);
+  assert.deepEqual(draws[13],[12,16,302,226]);
+  assert.deepEqual(draws[16],[12,16,340,226]);
+  assert.equal(draws[17][0],weapon===1?32:16);
+  assert.deepEqual(draws.at(-1),[384,280,0,0,640,480]);
+}
 for(const [id,frames] of Object.entries(bank.walls)){
   for(const [i,pixels] of frames.entries()){
     assert.equal(atob(pixels).length,2048);
@@ -86,6 +105,14 @@ assert.equal(g.power,160);
 assert.equal(g.sprites.find(o=>o.id===8).y,32);
 g.fire();
 assert.equal(g.outcome,'Target reached');
+assert.deepEqual(g.ammo,[49,0,0]);
+const supplies=blank();
+for(const [i,id] of [2007,2048,2046].entries())edit(supplies,'o'+id,null,[4+i,3],1);
+const inventory=new MazeRun(supplies,exportMap(supplies).bytes,{});
+for(let i=0;i<60;i++)inventory.tick(1/60,new Set(['KeyW']));
+assert.deepEqual(inventory.ammo,[70,3,10]);
+inventory.weapon=2;inventory.fire();assert.deepEqual(inventory.ammo,[70,2,10]);
+inventory.cooldown=0;inventory.weapon=3;inventory.fire();assert.deepEqual(inventory.ammo,[70,2,9]);
 assert.deepEqual(sounds,[...Array(16).fill(35),3,45]);
 assert.equal(JSON.stringify(maze),before);
 const early=play();

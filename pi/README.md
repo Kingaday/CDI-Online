@@ -251,10 +251,13 @@ Choose **▶ Playtest** to explore the current design, including unsaved edits. 
 | W / S or ↑ / ↓ | Walk forward or backward |
 | A / D, ← / →, Shift | Strafe, turn, hold to run |
 | E | Activate a nearby switch while facing it |
+| 1 / 2 / 3 | Select gun, grenades or missiles |
 | Space | Shoot at the crosshair |
 | M, P, R, Esc | Toggle overhead map, pause or resume, restart, return to editor |
 
-Press **G** or click **Use schematic** / **Use original** to switch graphics without restarting. The footer shows the current style. **Issue 02 graphics** includes original wall textures, enemies, smileys, keys, ammunition, medikits and portraits. The face is the current maze owner's portrait. Drafts use Chris. If the switch is missing or ammunition still uses symbols in original mode, rerun [extraction](#ram-raid-downloads) on your computer, upgrade with the resulting `ramraid-data/graphics.json` and reload the editor.
+Press **G** or click **Use schematic** / **Use original** to switch graphics without restarting. The footer shows the current style. **Issue 02 graphics** includes original wall textures, enemies, smileys, keys, ammunition, medikits and portraits. The face is the current maze owner's portrait. Drafts use Chris. If the switch or cockpit is missing, rerun [extraction](#ram-raid-downloads) on your computer, upgrade with the resulting `ramraid-data/graphics.json` and reload the editor.
+
+**Original cockpit** — The 4:3 view shows health and power on the left, then weapon, ammunition and collected keys on the right. The target and coordinates appear below the preview. Switch weapons with **1** (gun), **2** (grenades) and **3** (missiles). The gun starts with 50 rounds. Pickups add 20 rounds, 3 grenades or 10 missiles. The preview lets you fire at zero for testing. All weapons use the same instant hit check. Grenade arcs and missile flight are visual effects.
 
 **Preview audio** — Adjust **Effects** and **Music** independently. Choose **Off** to stop music. Game 1–4 and Extra 1–3 are local labels for the seven disc streams. The selected track loops. **P** and **M** suspend audio, and **Esc** stops it. The first track may take a moment to load over Wi-Fi. Some sound triggers are approximations, including enemy hits and player damage.
 

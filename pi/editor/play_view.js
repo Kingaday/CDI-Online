@@ -17,9 +17,57 @@ function discTile(palette,[width,height,encoded],wall=false,flip=false){
   return tile;
 }
 
+// PIC numbers and positions from cdi_game's 384-byte display planes.
+function discCockpit(bank,palette){
+  const pictures={};
+  for(const [id,frame] of Object.entries(bank.hud))pictures[id]=discTile(palette,frame);
+  const panel=document.createElement('canvas');
+  panel.width=384;panel.height=280;
+  const c=panel.getContext('2d');
+  c.imageSmoothingEnabled=false;
+  function number(value,x){
+    const digits=String(clamp(value,999)).padStart(3);
+    for(const digit of digits){
+      c.drawImage(pictures[digit===' '?17:7+Number(digit)],x,226);
+      x+=12;
+    }
+  }
+  const projectiles=['grenade','missile'].map(id=>
+    Object.values(bank.sprites[id]).map(frame=>discTile(palette,frame)));
+  return (ctx,g)=>{
+    c.clearRect(0,0,384,280);
+    c.drawImage(pictures[0],0,1);
+    c.drawImage(pictures[1],352,40);
+    c.drawImage(pictures[2],0,214);
+    c.drawImage(pictures[3],0,40);
+    number(g.health,44);number(g.power,96);
+    c.drawImage(pictures[17+g.weapon],248,226);
+    number(g.ammo[g.weapon-1],278);
+    if(g.keys.has(13))c.drawImage(pictures[4],316,226);
+    if(g.keys.has(6))c.drawImage(pictures[6],328,226);
+    if(g.keys.has(5))c.drawImage(pictures[5],340,226);
+    if(g.flash>0&&g.fired===1){
+      c.save();
+      if(g.shots%2){c.translate(284,197);c.scale(-1,1);}
+      else c.translate(102,197);
+      c.drawImage(pictures[36],0,0);
+      c.restore();
+    }
+    if(g.cooldown>0&&g.fired>1){
+      const frames=projectiles[g.fired-2],t=1-g.cooldown/.22;
+      const frame=frames[Math.floor(t*frames.length)%frames.length];
+      const size=Math.round(32-24*t);
+      const y=197-73*t-(g.fired===2?24*Math.sin(Math.PI*t):0);
+      c.drawImage(frame,192-size/2,Math.round(y-size/2),size,size);
+    }
+    ctx.drawImage(panel,0,0,640,480);
+  };
+}
+
 function discArt(art){
   const cache=new Map(),wallPalette=atob(art.PLT),spritePalette=atob(art.PLS);
   return {
+    cockpit:art.hud?discCockpit(art,spritePalette):null,
     wall(id,time){
       const frames=art.walls[id];
       if(!frames)return;
@@ -175,7 +223,32 @@ function playView(screen){
     text('ITEM',80,206,'#ffe16a');text('M · Return',554,180);
   }
   return (g,paused,showMap,art)=>{
-    if(showMap)overview(g);else world(g,art);
+    const cockpit=!showMap&&art?.cockpit;
+    const height=cockpit?480:360;
+    if(screen.height!==height){
+      screen.height=height;
+      c.imageSmoothingEnabled=false;
+    }
+    if(cockpit){
+      c.fillStyle='#030915';c.fillRect(0,0,640,480);
+      c.save();c.translate(0,34);world(g,art);c.restore();
+      cockpit(c,g);
+      if(g.time<g.messageUntil){
+        c.fillStyle='#04121bd9';c.fillRect(125,68,390,24);
+        text(g.message,320,85);
+      }
+    }else{
+      if(showMap)overview(g);else world(g,art);
+      basicHud(g);
+    }
+    if(g.outcome||paused){
+      const offset=cockpit?34:0;
+      c.fillStyle='#04121beb';c.fillRect(0,129+offset,640,102);
+      text(g.outcome||'Paused',320,173+offset,'#80ffe1',26);
+      text(g.outcome?'R · Restart    Esc · Editor':'P · Resume',320,206+offset);
+    }
+  };
+  function basicHud(g){
     c.fillStyle='#06101de8';c.fillRect(0,0,640,30);c.fillRect(0,330,640,30);
     text('HP '+g.health,14,20,'#ff9da7',15,'left');
     text('POWER '+g.power+' / '+g.target,320,20,'#80ffe1',15);
@@ -183,12 +256,7 @@ function playView(screen){
     text('KEYS',12,350,'white',12,'left');
     [5,6,13].forEach((key,i)=>{c.fillStyle=g.keys.has(key)?colours['o'+key]:'#35475a';c.fillRect(52+i*14,340,10,10);});
     if(g.time<g.messageUntil)text(g.message,320,350);
-    if(g.outcome||paused){
-      c.fillStyle='#04121beb';c.fillRect(0,129,640,102);
-      text(g.outcome||'Paused',320,173,'#80ffe1',26);
-      text(g.outcome?'R · Restart    Esc · Editor':'P · Resume',320,206);
-    }
-  };
+  }
 }
 
 {
@@ -210,6 +278,11 @@ function playView(screen){
   graphicsButton.onclick=toggleGraphics;
   function draw(){
     audio?.sync(paused||showMap,!!run.outcome);
+    const cockpit=original&&disc.cockpit&&!showMap;
+    dialog.classList.toggle('cockpit',!!cockpit);
+    const status=['','Gun','Grenades','Missiles'][run.weapon]+' · Target '+run.target+
+      ' · XY '+Math.round(run.x)+','+Math.round(run.y);
+    if($('play-stats').textContent!==status)$('play-stats').textContent=status;
     render(run,paused,showMap,original?disc:null);
   }
   function animate(now){
@@ -266,7 +339,7 @@ function playView(screen){
   dialog.onkeydown=e=>{
     if(e.target.tagName==='SELECT'||e.target.tagName==='INPUT')return;
     if(e.ctrlKey||e.altKey||e.metaKey||!['KeyW','KeyS','KeyA','KeyD','ArrowLeft','ArrowRight',
-      'ArrowUp','ArrowDown','Space','KeyE','ShiftLeft','ShiftRight','KeyP','KeyM','KeyR','KeyG'].includes(e.code))return;
+      'ArrowUp','ArrowDown','Space','KeyE','ShiftLeft','ShiftRight','KeyP','KeyM','KeyR','KeyG','Digit1','Digit2','Digit3'].includes(e.code))return;
     if(e.code==='Space'&&e.target!==screen)return;
     e.preventDefault();
     if(e.repeat)return;
@@ -277,6 +350,9 @@ function playView(screen){
       keys.clear();showMap=false;paused=!paused;draw();return;
     }
     if(paused||showMap||run.outcome)return;
+    if(e.code.startsWith('Digit')){
+      run.weapon=Number(e.code.at(-1));draw();return;
+    }
     keys.add(e.code);
     if(e.code==='KeyE')run.use();
     if(e.code==='Space'){run.fire();draw();}

@@ -3,6 +3,7 @@ from base64 import b64encode
 from hashlib import sha256
 import json
 import re
+import struct
 
 from .ramraid import read
 
@@ -24,6 +25,22 @@ def encode(raw):
     return b64encode(raw).decode('ascii')
 
 
+def cockpit(raw):
+    """Keep the PIC indices used by cdi_game's display routines."""
+    pictures = {}
+    for index, marker in enumerate(re.finditer(rb'PIC\x00', raw)):
+        if index > 20 and index != 36:
+            continue
+        words, height = struct.unpack_from('>HH', raw, marker.end())
+        width = words * 4
+        start = marker.end() + 4
+        pixels = raw[start:start + width*height]
+        # PIC data is row-major. Use the same column format as sprite tiles.
+        columns = b''.join(pixels[x::width] for x in range(width))
+        pictures[index] = [width, height, encode(columns)]
+    return pictures
+
+
 def graphics(rtfs, faces):
     walls, sprites = {}, {}
     output = dict(walls=walls, sprites=sprites)
@@ -31,6 +48,8 @@ def graphics(rtfs, faces):
         raw = read(*rtfs[name])
         if sha256(raw).hexdigest() != digest:
             raise ValueError(f'Unexpected Issue 02 graphics bank: {name}')
+        if name == 'level02.tex':
+            output['hud'] = cockpit(raw)
         # Only the pickup SPR records are needed from the mixed .aud bank.
         if name == 'level02.aud':
             raw = raw[36366:40358]
@@ -49,7 +68,8 @@ def graphics(rtfs, faces):
             walls[material] = frames
         for marker in re.finditer(rb'SPR\x00', raw):
             start = marker.end()
-            obj = OBJECT.get(tuple(raw[start:start+2]))
+            identity = tuple(raw[start:start+2])
+            obj = OBJECT.get(identity) or {(4, 1): 'grenade', (4, 2): 'missile'}.get(identity)
             if not obj:
                 continue
             frames = sprites[obj] = {}

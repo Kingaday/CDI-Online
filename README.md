@@ -154,7 +154,7 @@ sudo cat /etc/cdi-editor.password
 
 From a browser on the same trusted network, open `http://10.0.9.126:8765/` using your Pi's address. Sign in as **`editor`**. HTTP is unencrypted. Keep this port off the Internet.
 
-**Playtest before publishing** — Open a maze or draft and click **▶ Playtest**. Walk with **W/S**, turn with **←/→** and fire with **Space**. Press **G** to switch between original and schematic graphics during play. Use the controls below the preview to select a music track and adjust effects and music separately. **Esc** returns to your edits. No dial-in, save or league challenge is needed. [Controls and simulation limits](pi/README.md#browser-playtest)
+**Playtest before publishing** — Open a maze or draft and click **▶ Playtest**. Walk with **W/S**, turn with **←/→** and fire with **Space**. Press **G** to switch between the original cockpit and schematic graphics during play. Use **1 / 2 / 3** for the gun, grenades or missiles. Use the controls below the preview to select a music track and adjust effects and music separately. **Esc** returns to your edits. No dial-in, save or league challenge is needed. [Controls and simulation limits](pi/README.md#browser-playtest)
 
 **Try the patrol editor** — Open **Digital Fortress** and select **Drone · 39, 30** under **Patrols**. Choose **Find selected** to zoom to the Drone. The gold arrows show its route. Turn off **Show all** to hide the other paths. [Draw and test a custom route](pi/README.md#face-and-enemy-patrols)
 

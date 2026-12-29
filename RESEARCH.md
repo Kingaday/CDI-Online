@@ -595,7 +595,23 @@ when preparing a game download.
 
 The raw sectors of `music.rtf` carry five MPEG streams on channels 0–4. `music2.rtf` has two more. Audio sectors contain 2,304-byte MPEG packs starting at sector offset 24. They carry stereo 44.1 kHz MPEG Layer II audio. The private extractor converts them to MP3 for browser playback. Game 1–4 correspond to channels 1–4 in the first file. Extra 1–3 cover its channel 0 and the second file. Track selection and looping are preview choices.
 
-**Cockpit and weapons.** The 37 `PIC` records in `level02.tex` store width in four-byte words followed by height and row-major pixels. The playtest extracts records 0–20 and 36 using the sprite palette. The display writes at `cdi_game 0xb24–0xb86` position the borders at (0,1), (352,40), (0,214) and (0,40) on a 384-byte stride. Health, power, weapon icon and ammunition start at x = 44, 96, 248 and 278 on line 226 (`0x16912–0x16a8c`). The key writes at `0x421c8–0x4220c` use x = 316, 340 and 328 for red, blue and yellow. Gun fire alternates picture 36 between the two sides. Weapon modes 2 and 3 allocate class 4 subtypes 1 and 2, respectively, and print the grenade and missile launch messages (`0x22d6`, `0x234e`). Browser projectile paths are illustrative. Ammunition starts at 50/0/0 (`0x1dc6`), with pickup amounts from `0x42186`, `0x421b4` and `0x42248`. Firing at zero remains available for playtesting.
+**Cockpit and weapons.** The 37 `PIC` records in `level02.tex` store width in four-byte words followed by height and row-major pixels. The playtest extracts records 0–20 and 36 using the sprite palette. The display writes at `cdi_game 0xb24–0xb86` position the borders at (0,1), (352,40), (0,214) and (0,40) on a 384-byte stride. Health, power, weapon icon and ammunition start at x = 44, 96, 248 and 278 on line 226 (`0x16912–0x16a8c`). The key writes at `0x421c8–0x4220c` use x = 316, 340 and 328 for red, blue and yellow. Gun fire alternates picture 36 between the two sides. Weapon modes 2 and 3 allocate class 4 subtypes 1 and 2, respectively, and print the grenade and missile launch messages (`0x22d6`, `0x234e`). Ammunition starts at 50/0/0 (`0x1dc6`), with pickup amounts from `0x42186`, `0x421b4` and `0x42248`. Empty weapons play effects 28, 26 or 30 and skip firing.
+
+#### Combat in the Issue 02 league preview
+
+The league keeps launch character 38 at 0. The game selects a 32-byte row at `miscdata.rtf + 0xd400` (base setup at `0x6ef2`). The object loader at `0x7982–0x7c72` takes starting health from that row. The gun selects class 1 sprites overlapping the centre strip at `0x3250` and subtracts 10 with saturation at `0x33a4`. Power tokens can absorb and be destroyed by shots. The counters at `0x2218–0x236e` and `0x290a` give two ticks between gunshots and eight for grenades and missiles.
+
+| Target | Health offset in row | Health | Gun hits |
+|---|---:|---:|---:|
+| Smiley, skull, mine | 0, 1, 3 | 20 | 2 |
+| Bug | 5 | 40 | 4 |
+| Drone, Virus, Girl, Boy, Surfer | 7, 9, 11, 14, 17 | 80 | 8 |
+| Face | 23 | 100 | 10 |
+| Crash | 20 | 250 | 25 |
+
+The AI callback table starts at `cdi_game 0x1c84`. Slot 0x14 applies player damage using the parameter index passed to `0x4147e`. Slot 0x38 applies area damage at `0x41974` using an axis-aligned range and sector visibility. One tile spans 64 units. The grenade states at `level02.cai 0xb7e–0xd9e` use a 25-tick fuse, damage index 27 (80), sprite range 512 and player range 256. Missile states at `0xda2–0xf2f` check for walls and nearby sprites, then switch to 0x404. The explosion at `0x20e` uses damage index 26 (40), sprite range 96 and player range 256. Mines use 0x405 with index 4 (20) and sprite range 96. Movement at `cdi_game 0x41604` tests successive substeps and reflects direction on blocked axes. The medikit routine at `0x42198` adds 30 and caps health at 100. A skull at insufficient power takes damage index 2 (10) at `0x42242`.
+
+Browser choices include 12 simulation ticks per second, a simplified centre ray, straight visibility checks in place of sector tests, and an estimated interval between contact attacks. Girl and Crash use class 4 projectile subtypes 3 and 7 (launch sites `level02.cai 0x3128` and `0x23c2`). The preview estimates their aiming, range and firing cadence. Full AI state transitions, knockback, difficulty-based placement filtering and CD-i frame timing are unverified. A hardware comparison should count individual gun hits from a fresh Victory Lane run and compare the ammo display after the face disappears.
 
 **Browser graphics.** The Issue 02 files `game/rtfs/level02.tex` and `level02.spr` both contain `TEX` and `SPR` records. The leading `PLT` and `PLS` palettes each contain 128 RGB triples. The preview mirrors 32 bright wall columns, each with 64 samples between guard bytes. It looks up the material using the wall edge's slot at offset `0x2000`. The two banks yield 29 material IDs. The editor uses a schematic fallback for missing materials, including 66.
 
@@ -603,7 +619,7 @@ Four remaining pickup records are in `game/rtfs/level02.aud`. At decimal offsets
 
 Sprite class and subtype come from the allocation branches above. The decoder reads six-byte frame headers with height and width shift, followed by column-major indices. The preview uses up to eight cycles with five viewing angles, treating 0 and 255 as transparent. It draws the owner's 32 × 32 face with the sprite palette. The cycle timing, mirroring and lighting are approximations. The extracted `graphics.json` stays in the ignored private asset directory.
 
-The editor playtest is a local simulation. It reads compiled geometry and patrols, but its rendering, timing, damage and switch interactions are design choices. Run `python3 -m unittest research.test_webplay` with the Issue 02 ISO and Node.js 18+ to check the model against Victory Lane and a keyed passage. These tests are separate from hardware observations.
+The editor playtest is a local simulation. It reads compiled geometry and patrols, but its rendering, timing, attack patterns and switch interactions are approximations. Run `python3 -m unittest research.test_webplay` with the Issue 02 ISO and Node.js 18+ to check the model against Victory Lane and a keyed passage. These tests are separate from hardware observations.
 
 Run `python3 -m unittest research.test_native` from the repository root with
 the Issue 02 ISO and Node.js 18+ available. Tests compare all ten unedited

@@ -14,6 +14,7 @@ OBJECT = {
     (2, 1): 2048, (2, 2): 2012, (2, 3): 2046, (2, 4): 13,
     (2, 5): 5, (2, 6): 6, (2, 7): 2007,
 }
+PROJECTILES = {(4, 1): 'grenade', (4, 2): 'missile', (4, 3): 'girlShot', (4, 7): 'crashShot'}
 BANKS = {
     'level02.aud': '13d28c6c42339228bc9f288a5fe73632dae818f8f714c74dd131ae34db882770',
     'level02.tex': '452b2f843f483170dcc1da819491063b3e2ce85f3f56a683341d75a705726910',
@@ -69,7 +70,7 @@ def graphics(rtfs, faces):
         for marker in re.finditer(rb'SPR\x00', raw):
             start = marker.end()
             identity = tuple(raw[start:start+2])
-            obj = OBJECT.get(identity) or {(4, 1): 'grenade', (4, 2): 'missile'}.get(identity)
+            obj = OBJECT.get(identity) or PROJECTILES.get(identity)
             if not obj:
                 continue
             frames = sprites[obj] = {}

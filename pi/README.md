@@ -257,15 +257,23 @@ Choose **▶ Playtest** to explore the current design, including unsaved edits. 
 
 Press **G** or click **Use schematic** / **Use original** to switch graphics without restarting. The footer shows the current style. **Issue 02 graphics** includes original wall textures, enemies, smileys, keys, ammunition, medikits and portraits. The face is the current maze owner's portrait. Drafts use Chris. If the switch or cockpit is missing, rerun [extraction](#ram-raid-downloads) on your computer, upgrade with the resulting `ramraid-data/graphics.json` and reload the editor.
 
-**Original cockpit** — The 4:3 view shows health and power on the left, then weapon, ammunition and collected keys on the right. The target and coordinates appear below the preview. Switch weapons with **1** (gun), **2** (grenades) and **3** (missiles). The gun starts with 50 rounds. Pickups add 20 rounds, 3 grenades or 10 missiles. The preview lets you fire at zero for testing. All weapons use the same instant hit check. Grenade arcs and missile flight are visual effects.
+**Original cockpit** — The 4:3 view shows health and power on the left, then weapon, ammunition and collected keys on the right. The target and coordinates appear below the preview. Switch weapons with **1** (gun), **2** (grenades) and **3** (missiles). The gun starts with 50 rounds. Pickups add 20 rounds, 3 grenades or 10 missiles. Each shot consumes one unit. An empty weapon clicks and shows a warning. Switch weapons or find a pickup to continue firing.
+
+| Weapon | Damage | Behaviour in the preview |
+|---|---:|---|
+| Gun | 10 | Hits the first shootable object in the crosshair. Hold Space to repeat. |
+| Grenade | 80 | Bounces off walls, stops on contact with a target and explodes after about two seconds. |
+| Missile | 40 | Explodes near a target or on hitting a wall. |
+
+Keep clear of explosions. Both weapons can hurt you within four tiles. Medikit pickups restore 30 health, up to 100. Mines trigger nearby and can set off other mines. You can destroy smileys and skulls by shooting them.
 
 **Preview audio** — Adjust **Effects** and **Music** independently. Choose **Off** to stop music. Game 1–4 and Extra 1–3 are local labels for the seven disc streams. The selected track loops. **P** and **M** suspend audio, and **Esc** stops it. The first track may take a moment to load over Wi-Fi. Some sound triggers are approximations, including enemy hits and player damage.
 
 If controls are missing, rerun extraction and upgrade with `effects.json` and `track0.mp3` through `track6.mp3` in `pi/ramraid-data/`. The browser fetches these files through the editor on your LAN.
 
-Try **Victory Lane** with its stationary face. Walk straight through the 16 yellow smileys until power reads 160. Stop before the face and press **Space**. Shooting too early ends the run below target. Existing mazes use their saved target and face setting. Drafts use 100 power and a moving face when a route is available. You can also explore a draft without a face.
+Try **Victory Lane** with its stationary face. Walk straight through the 16 yellow smileys until power reads 160. Stop near X = 40 and hold **Space** on the face. Expect ten gun hits, 40 rounds left and **Target reached**. Avoid firing down the lane before collecting the smileys. Existing mazes use their saved target and face setting. Drafts use 100 power and a moving face when a route is available. You can also explore a draft without a face.
 
-Use this preview to check corridors, keys, sight lines and patrols. It shows all placements. Unrecognised wall materials use schematic artwork. Sprite angles, animation speeds and lighting are approximate. Enemies cause contact damage, shots have unlimited ammunition and one hit clears a target. Timing, power, combat and switch behaviour (especially purple switches) are approximations. Confirm final gameplay on the CD-i.
+Use this preview to check corridors, keys, sight lines and patrols. It shows all placements. Unrecognised wall materials use schematic artwork. Sprite angles, animation speeds and lighting are approximate. Enemy health and damage use the league launch parameters. The preview approximates weapon timing, visibility, enemy reactions and switches (especially purple switches). Girl and Crash have ranged attacks. Other enemy attacks are simplified. Confirm final gameplay on the CD-i.
 
 #### Face and enemy patrols
 

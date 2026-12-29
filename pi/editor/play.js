@@ -1,4 +1,12 @@
 // A local first-person inspection of a compiled map. No league writes.
+// Timing assumption shared with the patrol preview. Native delays are tick counts.
+const PLAY_HZ=12;
+// [starting health, close attack damage, reach]. See RESEARCH.md for row 0.
+const combatStats={
+  3001:[20,20,2],3006:[80,10,.5],9:[40,2,1],16:[250,20,2],
+  3004:[80,10,2],3002:[80,50,2],58:[80,50,2],3005:[80,10,1],
+  8:[100,30,.5],2013:[20,0,0],2023:[20,0,0]
+};
 class MazeRun {
   constructor(project,bytes,routes,slot,sound=()=>{}){
     this.sound=sound;
@@ -8,7 +16,7 @@ class MazeRun {
     this.controls=new Map();this.sliding=new Map();
     this.open=new Set();
     this.keys=new Set();
-    this.sprites=[];
+    this.sprites=[];this.projectiles=[];this.bursts=[];
     this.power=0;this.health=100;
     this.weapon=1;this.ammo=[50,0,0];this.shots=0;this.fired=0;
     this.time=this.cooldown=this.flash=this.hurt=this.messageUntil=0;
@@ -40,7 +48,8 @@ class MazeRun {
       }
       const end=track.at(-1);
       const loop=track.length?track.findIndex(p=>samePoint(p,end)):0;
-      this.sprites.push({id,angle:(facing-1)*Math.PI/4,x:x/64,y:y/64,track,loop,leg:0,dist:0,
+      const [hp,damage,reach]=combatStats[id]||[0,0,0];
+      this.sprites.push({id,hp,damage,reach,angle:(facing-1)*Math.PI/4,x:x/64,y:y/64,track,loop,leg:0,dist:0,
         hostile:Object.hasOwn(data.groups['Enemies and hazards'],id)});
     }
     this.hasFace=this.sprites.some(o=>o.id===8);
@@ -59,12 +68,12 @@ class MazeRun {
     return state===0 || (state===2 && !this.gate(u,v));
   }
   // Traverse quarter cells to see the same conditional passages as MoveGrid.
-  ray(dx,dy){
-    let u=Math.floor(this.x*4),v=Math.floor(this.y*4);
+  ray(dx,dy,ox=this.x,oy=this.y){
+    let u=Math.floor(ox*4),v=Math.floor(oy*4);
     const sx=dx<0?-1:1,sy=dy<0?-1:1;
     const du=dx ? .25/Math.abs(dx):Infinity,dv=dy ? .25/Math.abs(dy):Infinity;
-    let tx=dx?((u+(sx>0))*.25-this.x)/dx:Infinity;
-    let ty=dy?((v+(sy>0))*.25-this.y)/dy:Infinity;
+    let tx=dx?((u+(sx>0))*.25-ox)/dx:Infinity;
+    let ty=dy?((v+(sy>0))*.25-oy)/dy:Infinity;
     for(let i=0;i<514;i++){
       const vertical=tx<ty, t=vertical?tx:ty;
       let edge=-1;
@@ -77,7 +86,7 @@ class MazeRun {
         if(boundary%4===0)edge=4096+(boundary>>2)*64+(u>>2);
         v+=sy;ty+=dv;
       }
-      const pos=vertical?this.y+dy*t:this.x+dx*t;
+      const pos=vertical?oy+dy*t:ox+dx*t;
       if(u<0||v<0||u>=256||v>=256)return {t,vertical,pos};
       const gate=this.gate(u,v);
       if(gate){
@@ -102,29 +111,142 @@ class MazeRun {
     if(kind===52&&this.power<100)return this.say('Need 100 power');
     this.open.add(number);this.sound(kind===51?54:1);this.say('Passage '+number+' open');
   }
-  fire(){
-    if(this.cooldown>0||this.outcome)return;
-    this.cooldown=.22;this.flash=.08;
-    this.shots++;this.fired=this.weapon;
-    // Show native inventory counts but allow preview shots even at zero.
-    if(this.ammo[this.weapon-1])this.ammo[this.weapon-1]--;
-    this.sound(this.weapon+2);
-    const dx=Math.cos(this.angle),dy=Math.sin(this.angle);
-    let limit=this.ray(dx,dy).t, hit;
-    for(const o of this.sprites){
-      if(o.gone||!(o.hostile||o.id===8))continue;
-      const a=o.x-this.x,b=o.y-this.y,t=a*dx+b*dy;
-      if(t>=0 && t<limit && Math.abs(a*dy-b*dx)<.34){hit=o;limit=t;}
+  // Distances in the AI module are axis-aligned checks, in 64ths of a tile.
+  near(a,b,range){
+    return Math.max(Math.abs(a.x-b.x),Math.abs(a.y-b.y))<=range;
+  }
+  clear(a,b){
+    const dx=b.x-a.x,dy=b.y-a.y;
+    return (!dx&&!dy)||this.ray(dx,dy,a.x,a.y).t>=1;
+  }
+  hurtPlayer(amount){
+    if(this.outcome)return;
+    this.health=Math.max(0,this.health-amount);
+    this.hurt=.8;this.sound(7);
+    if(!this.health)this.outcome='Out of health';
+  }
+  hit(o,amount){
+    if(o.gone||!o.hp)return;
+    o.hp=Math.max(0,o.hp-amount);
+    o.hitUntil=this.time+.12;
+    if(o.hp){
+      if(o.id===8)this.sound(41);
+      this.say(labels['o'+o.id]+' · '+o.hp+' HP');
+      return;
     }
-    if(!hit)return;
-    hit.gone=true;
-    this.sound(hit.id===8?45:9);
-    if(hit.id===8)this.outcome=this.power>=this.target?'Target reached':'Below target';
-    else this.say(labels['o'+hit.id]+' cleared');
+    o.gone=true;
+    if(o.id===8){
+      this.sound(45);
+      if(!this.outcome)this.outcome=this.power>=this.target?'Target reached':'Below target';
+    }else if(o.id===3001){
+      this.blast(o,1);
+    }else{
+      this.sound(9);this.say(labels['o'+o.id]+' cleared');
+    }
+  }
+  blast(center,kind){
+    // Mine, grenade and missile damage rows from miscdata.rtf, launch index 0.
+    const [range,amount]=[[1.5,20],[8,80],[1.5,40]][kind-1];
+    this.sound(8);
+    this.bursts.push({id:'blast',x:center.x,y:center.y,until:this.time+.24});
+    if(this.near(center,this,4)&&this.clear(center,this))this.hurtPlayer(amount);
+    for(const o of this.sprites){
+      if(o.gone||!o.hp||!this.near(center,o,range)||!this.clear(center,o))continue;
+      this.hit(o,amount);
+    }
+  }
+  fire(){
+    if(this.cooldown>1e-8||this.outcome||this.health<=0)return;
+    const slot=this.weapon-1;
+    if(!this.ammo[slot]){
+      this.cooldown=(slot?8:10)/PLAY_HZ;
+      this.sound([28,26,30][slot]);
+      this.say(['Out of ammo','Out of grenades','Out of missiles'][slot]);
+      return;
+    }
+    this.cooldown=(slot?8:2)/PLAY_HZ;
+    this.flash=.08;this.shots++;this.fired=this.weapon;
+    this.ammo[slot]--;this.sound(this.weapon+2);
+    const dx=Math.cos(this.angle),dy=Math.sin(this.angle);
+    if(slot){
+      this.projectiles.push({id:slot===1?'grenade':'missile',x:this.x,y:this.y,
+        dx:dx/4,dy:dy/4,angle:this.angle,age:0,ticks:0,stopped:false});
+      return;
+    }
+    let limit=this.ray(dx,dy).t,hit;
+    for(const o of this.sprites){
+      if(o.gone||!o.hp)continue;
+      const a=o.x-this.x,b=o.y-this.y,t=a*dx+b*dy;
+      if(t>=0&&t<limit&&Math.abs(a*dy-b*dx)<.34){hit=o;limit=t;}
+    }
+    if(hit)this.hit(hit,10);
+  }
+  enemyFire(o){
+    // CAI types 0x403 and 0x407. Wind-up and repeat timing are estimates.
+    const crash=o.id===16;
+    if(!crash&&o.id!==3002)return;
+    if(this.near(o,this,o.reach)||!this.near(o,this,12)||!this.clear(o,this)){
+      o.ready=null;
+      return;
+    }
+    o.ready??=this.time+(crash?40:18)/PLAY_HZ;
+    if(this.time<o.ready)return;
+    o.ready=null;
+    const angle=Math.atan2(this.y-o.y,this.x-o.x);
+    this.projectiles.push({id:crash?'crashShot':'girlShot',x:o.x,y:o.y,
+      dx:Math.cos(angle)/4,dy:Math.sin(angle)/4,angle,age:0,ticks:0,
+      damage:10,reach:crash ? .75 : 1});
+    if(crash)this.sound(15);
+  }
+  projectileStep(p){
+    if(p.damage){
+      const steps=p.ticks===0?(p.id==='crashShot'?8:1):3;
+      for(let i=0;i<steps;i++){
+        p.x+=p.dx;p.y+=p.dy;
+        if(!this.free(p.x,p.y))return false;
+        if(this.near(p,this,p.reach)&&this.clear(p,this)){
+          this.hurtPlayer(p.damage);this.sound(8);return false;
+        }
+      }
+      return true;
+    }
+    const grenade=p.id==='grenade';
+    if(grenade&&p.ticks>=25){this.blast(p,2);return false;}
+    const steps=p.ticks===0?8:grenade?2:3;
+    if(!grenade&&this.sprites.some(o=>o.hp&&this.near(p,o,.75)&&this.clear(p,o))){
+      this.blast(p,3);return false;
+    }
+    for(let i=0;i<steps&&!p.stopped;i++){
+      const x=p.x+p.dx,y=p.y+p.dy;
+      if(!this.free(x,y)){
+        if(!grenade){this.blast(p,3);return false;}
+        const blockX=!this.free(x,p.y),blockY=!this.free(p.x,y);
+        if(blockX||!blockY)p.dx=-p.dx;
+        if(blockY||!blockX)p.dy=-p.dy;
+        continue;
+      }
+      p.x=x;p.y=y;
+      if(this.sprites.some(o=>o.hp&&this.near(p,o,grenade ? .25 : .75)&&this.clear(p,o))){
+        if(!grenade){this.blast(p,3);return false;}
+        p.stopped=true;
+      }
+    }
+    return true;
+  }
+  updateProjectiles(dt){
+    this.bursts=this.bursts.filter(o=>o.until>this.time);
+    this.projectiles=this.projectiles.filter(p=>{
+      p.age+=dt;
+      while(p.ticks<=p.age*PLAY_HZ+1e-8){
+        if(!this.projectileStep(p))return false;
+        p.ticks++;
+      }
+      return true;
+    });
   }
   advance(o,dt){
     if(o.track.length<2)return;
-    o.dist+=dt*data.patrolSteps[o.id]*12/64;
+    o.dist+=dt*data.patrolSteps[o.id]*PLAY_HZ/64;
     while(o.dist>=1){
       o.dist--;
       if(++o.leg===o.track.length-1)o.leg=o.loop;
@@ -148,19 +270,23 @@ class MazeRun {
     for(const o of this.sprites){
       if(o.gone)continue;
       this.advance(o,dt);
-      if(Math.hypot(o.x-this.x,o.y-this.y)>.48||o.id===8)continue;
-      if(o.hostile){
-        if(!this.hurt){
-          this.health=Math.max(0,this.health-10);this.hurt=.8;this.sound(7);
-          if(o.id===3001)o.gone=true;
-          if(!this.health){this.outcome='Out of health';return;}
+      if(o.damage){
+        this.enemyFire(o);
+        if(this.near(this,o,o.reach)&&this.clear(this,o)){
+          if(o.id===3001)this.hit(o,o.hp);
+          else if(!this.hurt)this.hurtPlayer(o.damage);
+          if(this.outcome)return;
         }
         continue;
       }
+      if(!this.near(this,o,1.5)||!this.clear(this,o))continue;
       o.gone=true;
       if(o.id===2013)this.power+=10;
-      else if(o.id===2023)this.power=Math.max(0,this.power-10);
-      else if(o.id===2012)this.health=Math.min(100,this.health+25);
+      else if(o.id===2023){
+        if(this.power<10)this.hurtPlayer(10);
+        this.power=Math.max(0,this.power-10);
+      }
+      else if(o.id===2012)this.health=Math.min(100,this.health+30);
       else if(o.id===2007)this.ammo[0]+=20;
       else if(o.id===2048)this.ammo[1]+=3;
       else if(o.id===2046)this.ammo[2]+=10;
@@ -168,7 +294,9 @@ class MazeRun {
       // Class 1 and 2 pickup callbacks in level02.cai.
       this.sound(({2013:35,2023:36,5:33,6:33,13:33,2007:29,2046:31,2048:27,2012:53})[o.id]);
       this.say(labels['o'+o.id]);
+      if(this.outcome)return;
     }
     if(keys.has('Space'))this.fire();
+    this.updateProjectiles(dt);
   }
 }

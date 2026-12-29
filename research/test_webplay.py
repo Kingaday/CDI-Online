@@ -61,7 +61,7 @@ for(const weapon of [1,2,3]){
   assert.deepEqual(draws[10],[28,16,248,226]);
   assert.deepEqual(draws[13],[12,16,302,226]);
   assert.deepEqual(draws[16],[12,16,340,226]);
-  assert.equal(draws[17][0],weapon===1?32:16);
+  if(weapon===1)assert.equal(draws[17][0],32);
   assert.deepEqual(draws.at(-1),[384,280,0,0,640,480]);
 }
 for(const [id,frames] of Object.entries(bank.walls)){
@@ -87,6 +87,67 @@ state.time=1;
 assert.notEqual(art.sprite(state,{...token,id:2013}),art.sprite({...state,time:0},{...token,id:2013}));
 """)
 
+    def test_combat(self):
+        # Compare the preview against the parameter row selected by league launches.
+        rtfs = folder(folder(root['game'])['rtfs'])
+        row = read(*rtfs['miscdata.rtf'])[0xd400:0xd420]
+        model = (ROOT / 'pi/editor/play.js').read_text()
+        run_js(model + 'const row=' + json.dumps(list(row)) + ';' + """
+const assert=require('node:assert/strict');
+const slots={3001:3,3006:7,9:5,16:20,3004:9,3002:11,58:14,3005:17,8:23,2013:0,2023:1};
+for(const [id,index] of Object.entries(slots))assert.equal(combatStats[id][0],row[index]);
+function arena(objects=[],wall=0){
+  const level=blank();
+  if(wall)edit(level,'wall',[wall,1],[wall,63]);
+  for(const [id,x,y=3] of objects)edit(level,'o'+id,null,[x,y],1);
+  return new MazeRun(level,exportMap(level).bytes,{});
+}
+function wait(g,frames,key){
+  const keys=new Set(key?[key]:[]);
+  for(let i=0;i<frames;i++)g.tick(1/60,keys);
+}
+for(const weapon of [1,2,3]){
+  const g=arena([[9,10]]);
+  g.weapon=weapon;g.ammo.fill(0);g.fire();
+  assert.equal(g.shots,0);assert.equal(g.projectiles.length,0);
+  assert.equal(g.sprites[0].hp,40);assert.match(g.message,/Out of/);
+}
+const gun=arena([[9,9],[9,12]]);
+gun.ammo[0]=4;wait(gun,60,'Space');
+assert.equal(gun.shots,4);assert.equal(gun.ammo[0],0);
+assert.equal(gun.sprites[0].hp,0);assert.equal(gun.sprites[1].hp,40);
+const wall=arena([[9,7]],6);
+wall.fire();assert.equal(wall.sprites[0].hp,40);
+wall.weapon=3;wall.ammo[2]=1;wait(wall,11);wall.fire();wait(wall,30);
+assert.equal(wall.sprites[0].hp,40);
+assert.equal(wall.health,100-row[26]);
+const rocket=arena([[8,11],[9,11,4],[9,11,6]]);
+rocket.weapon=3;rocket.ammo[2]=1;rocket.fire();
+wait(rocket,1);assert.equal(rocket.projectiles.length,1);assert.equal(rocket.sprites[0].hp,100);
+wait(rocket,60);assert.equal(rocket.projectiles.length,0);
+assert.equal(rocket.sprites[0].hp,100-row[26]);
+assert.equal(rocket.sprites[1].hp,0);assert.equal(rocket.sprites[2].hp,40);
+assert.equal(rocket.health,100);
+const grenade=arena([[8,10],[9,15]]);
+grenade.weapon=2;grenade.ammo[1]=1;grenade.fire();wait(grenade,120);
+assert.ok(grenade.projectiles[0].stopped);assert.equal(grenade.sprites[0].hp,100);
+wait(grenade,10);assert.equal(grenade.sprites[0].hp,100-row[27]);
+assert.equal(grenade.sprites[1].hp,0);assert.equal(grenade.health,100);
+const bounce=arena([],7);
+bounce.weapon=2;bounce.ammo[1]=1;bounce.fire();wait(bounce,23);
+assert.ok(bounce.projectiles[0].dx<0);
+wait(bounce,110);assert.equal(bounce.health,100-row[27]);
+const mine=arena([[3001,5]]);wait(mine,1);
+assert.equal(mine.health,100-row[4]);assert.ok(mine.sprites[0].gone);
+const heal=arena([[2012,4]]);heal.health=55;wait(heal,1);assert.equal(heal.health,85);
+const skull=arena([[2023,4]]);wait(skull,1);assert.equal(skull.health,100-row[2]);
+for(const [enemy,index] of [[16,25],[3002,12]]){
+  const g=arena([[enemy,10]]);
+  wait(g,enemy===16?260:160);assert.equal(g.health,100-row[index]);
+  const protectedRun=arena([[enemy,10]],7);wait(protectedRun,300);assert.equal(protectedRun.health,100);
+}
+""")
+
     def test_playtest(self):
         model = (ROOT / 'pi/editor/play.js').read_text()
         lane = (ROOT / 'research/victory.js').read_text().split('console.log')[0]
@@ -104,8 +165,11 @@ for(let i=0;i<320;i++)g.tick(1/60,new Set(['KeyW']));
 assert.equal(g.power,160);
 assert.equal(g.sprites.find(o=>o.id===8).y,32);
 g.fire();
+assert.equal(g.outcome,'');
+assert.equal(g.sprites.find(o=>o.id===8).hp,90);
+for(let i=0;i<100;i++)g.tick(1/60,new Set(['Space']));
 assert.equal(g.outcome,'Target reached');
-assert.deepEqual(g.ammo,[49,0,0]);
+assert.deepEqual(g.ammo,[40,0,0]);
 const supplies=blank();
 for(const [i,id] of [2007,2048,2046].entries())edit(supplies,'o'+id,null,[4+i,3],1);
 const inventory=new MazeRun(supplies,exportMap(supplies).bytes,{});
@@ -113,10 +177,14 @@ for(let i=0;i<60;i++)inventory.tick(1/60,new Set(['KeyW']));
 assert.deepEqual(inventory.ammo,[70,3,10]);
 inventory.weapon=2;inventory.fire();assert.deepEqual(inventory.ammo,[70,2,10]);
 inventory.cooldown=0;inventory.weapon=3;inventory.fire();assert.deepEqual(inventory.ammo,[70,2,9]);
-assert.deepEqual(sounds,[...Array(16).fill(35),3,45]);
+assert.deepEqual(sounds,[...Array(16).fill(35),...Array(9).fill([3,41]).flat(),3,45]);
 assert.equal(JSON.stringify(maze),before);
 const early=play();
 early.fire();
+assert.equal(early.sprites.find(o=>o.x===25).hp,10);
+assert.equal(early.outcome,'');
+early.x=40;
+for(let i=0;i<120;i++)early.tick(1/60,new Set(['Space']));
 assert.equal(early.outcome,'Below target');
 const moving=new MazeRun(maze,result.bytes,route);
 for(let i=0;i<100;i++)moving.tick(1/60,new Set(['KeyA']));

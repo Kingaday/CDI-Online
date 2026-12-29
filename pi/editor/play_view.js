@@ -32,8 +32,6 @@ function discCockpit(bank,palette){
       x+=12;
     }
   }
-  const projectiles=['grenade','missile'].map(id=>
-    Object.values(bank.sprites[id]).map(frame=>discTile(palette,frame)));
   return (ctx,g)=>{
     c.clearRect(0,0,384,280);
     c.drawImage(pictures[0],0,1);
@@ -52,13 +50,6 @@ function discCockpit(bank,palette){
       else c.translate(102,197);
       c.drawImage(pictures[36],0,0);
       c.restore();
-    }
-    if(g.cooldown>0&&g.fired>1){
-      const frames=projectiles[g.fired-2],t=1-g.cooldown/.22;
-      const frame=frames[Math.floor(t*frames.length)%frames.length];
-      const size=Math.round(32-24*t);
-      const y=197-73*t-(g.fired===2?24*Math.sin(Math.PI*t):0);
-      c.drawImage(frame,192-size/2,Math.round(y-size/2),size,size);
     }
     ctx.drawImage(panel,0,0,640,480);
   };
@@ -124,6 +115,12 @@ function wallTile(kind){
 function spriteTile(o){
   return playTexture(c=>{
     const id=o.id,face=id===8;
+    if(id==='blast'||o.ticks!==undefined){
+      c.fillStyle=id==='grenade'?'#9bef72':'#ff793d';
+      c.beginPath();c.arc(32,32,28,0,Math.PI*2);c.fill();
+      c.fillStyle='#fff5a8';c.beginPath();c.arc(32,32,16,0,Math.PI*2);c.fill();
+      return;
+    }
     c.lineWidth=4;c.strokeStyle='#071423';
     c.fillStyle=face?'#63ffcf':o.hostile?'#ff687b':id===2013?'#ffe16a':colours['o'+id];
     if(o.hostile){
@@ -173,7 +170,7 @@ function playView(screen){
     }
     c.globalAlpha=1;
     const visible=[];
-    for(const o of g.sprites){
+    for(const o of [...g.sprites,...g.projectiles,...g.bursts]){
       if(o.gone)continue;
       const a=o.x-g.x,b=o.y-g.y,z=a*dx+b*dy;
       if(z<.08)continue;
@@ -183,11 +180,15 @@ function playView(screen){
         if(!sprites.has(o.id))sprites.set(o.id,spriteTile(o));
         tile=sprites.get(o.id);
       }
-      const size=scale*(big ? .73 : .32),width=size*tile.width/tile.height;
+      const blast=o.id==='blast',grenade=o.id==='grenade',projectile=o.ticks!==undefined;
+      const size=scale*(blast?1.2:big ? .73 : .32),width=size*tile.width/tile.height;
+      const offset=grenade?(.26-.45*Math.sin(Math.min(1,o.age*1.6)*Math.PI)):
+        (big||projectile||blast?0:.28);
       const x=320+(b*dx-a*dy)*scale-width/2;
-      if(x+width>0&&x<640)visible.push({tile,width,x,y:180+(big?0:.28)*scale-size/2,size,z});
+      if(x+width>0&&x<640)visible.push({tile,width,x,y:180+offset*scale-size/2,size,z,
+        alpha:blast?(o.until-g.time)/.24:o.hitUntil>g.time ? .55 : 1});
     }
-    for(const {tile,width,x,y,size,z} of visible.sort((a,b)=>b.z-a.z)){
+    for(const {tile,width,x,y,size,z,alpha} of visible.sort((a,b)=>b.z-a.z)){
       c.save();c.beginPath();
       const end=Math.min(640,Math.ceil(x+width));
       for(let i=Math.max(0,Math.floor(x));i<end;){
@@ -196,7 +197,7 @@ function playView(screen){
         while(i<end&&depth[i]>z)i++;
         c.rect(start,0,i-start,360);
       }
-      c.clip();c.drawImage(tile,x,y,width,size);c.restore();
+      c.clip();c.globalAlpha=alpha;c.drawImage(tile,x,y,width,size);c.restore();
     }
     if(g.hurt>.55){c.fillStyle='#ff394531';c.fillRect(0,0,640,360);}
     c.fillStyle=g.flash?'#ffdc72':'#c6fff5';
@@ -212,7 +213,7 @@ function playView(screen){
       if(g.bytes[i])c.fillRect(i%64,i>>6,.35,1);
       if(g.bytes[i+4096])c.fillRect(i%64,i>>6,1,.35);
     }
-    for(const o of g.sprites){
+    for(const o of [...g.sprites,...g.projectiles,...g.bursts]){
       if(o.gone)continue;
       c.fillStyle=o.id===8?'#63ffcf':o.hostile?'#ff687b':'#ffe16a';
       c.fillRect(o.x-.45,o.y-.45,.9,.9);
@@ -280,7 +281,7 @@ function playView(screen){
     audio?.sync(paused||showMap,!!run.outcome);
     const cockpit=original&&disc.cockpit&&!showMap;
     dialog.classList.toggle('cockpit',!!cockpit);
-    const status=['','Gun','Grenades','Missiles'][run.weapon]+' · Target '+run.target+
+    const status=['','Gun','Grenades','Missiles'][run.weapon]+' '+run.ammo[run.weapon-1]+' · Target '+run.target+
       ' · XY '+Math.round(run.x)+','+Math.round(run.y);
     if($('play-stats').textContent!==status)$('play-stats').textContent=status;
     render(run,paused,showMap,original?disc:null);

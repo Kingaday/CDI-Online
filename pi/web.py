@@ -18,9 +18,8 @@ from html.parser import HTMLParser
 from urllib.parse import parse_qs, quote, urlencode, urljoin, urlsplit
 
 import dial
-import league
 import news
-import ramraid
+import ramraid_web
 
 OLD = '194.130.212.34'
 LIMIT = 256 * 1024
@@ -142,52 +141,6 @@ Powered by DuckDuckGo | v2.0</small></p></center></body></html>\r\n"""
 
 
 # Issue 02 handles script1 inside cdi_app. Keep these links out of FrogFind.
-# Practice arguments come from GAME.HTM, network example from cdi_app.
-RAMRAID_HOME = b"""<html><title>RAM RAID</title><body><center>
-<b>RAM RAID</b><br>CD-Online League<p><!--league-->
-<a href="file:/cgi-bin/script1?0100000303502051aa029568ab0298440001030812345676">Practice Arena</a><br>
-<a href="file:/cgi-bin/script1?0100020303502051aa029568ab0298440001030812345676">More Practice</a><p>
-<a href="http://10.77.0.1/maze/launch.htm">Network Game Test</a><br><small>Unranked</small>
-</center></body></html>\r\n"""
-
-RAMRAID_LAUNCH = b"""<html><title>RAM RAID</title><body><center>
-<b>RAM RAID - Maze 0100</b><p>
-<a href="file:/cgi-bin/script1?%s">Start Network Game</a><br>
-Start now. The game will redial.<br>Maze 0100 - Practice Arena.<p>
-<a href="http://10.77.0.1/maze/cancel.htm">Cancel test</a>
-</center></body></html>\r\n"""
-
-RAMRAID_ERROR = b"""<html><title>RAM RAID</title><body><center>
-<b>RAM RAID</b><p>The network game could not connect.<br>
-Check the Pi game journal.<p>
-<a href="http://10.77.0.1/ram.htm">Back to RAM RAID</a>
-</center></body></html>\r\n"""
-
-
-def ramraid_report(route, query, session=None):
-    # cdi_maze 0xf22..0x10da. The last check covers only the first 31 bytes.
-    rating = None
-    if route == '/cgi-bin/gamend.pl' and re.fullmatch(
-            r'[0-9]{6}4[0-9][a-zA-Z0-9]{5}27[0-9][a-zA-Z0-9]{5}31[0-9]9[0-9]{11}', query):
-        check = 0
-        for i, char in enumerate(query[:31]):
-            if i in (7, 15, 23) and int(char) != check % 10:
-                break
-            check ^= ord(char)
-        else:
-            if int(query[35]) == check % 10:
-                rating = query[25:28]
-    dial.event('RAM RAID report', route, 'query length', len(query),
-               'rating found' if rating else 'no recognised rating')
-    if rating and session is not None and query[8] == 'r':
-        return session.report(query)
-    message = 'Power rating ' + rating if rating else 'No recognised power rating.'
-    return (f'<html><title>RAM RAID Report</title><body><center>'
-            f'<b>RAM RAID Report</b><p>{message}<br>Local test only. No score saved.<p>'
-            '<a href="http://10.77.0.1/ram.htm">Back to RAM RAID</a>'
-            '</center></body></html>\r\n').encode('ascii')
-
-
 def frog_logo(store):
     if store.logo is None:
         kind, data = fetch('frogfind.com', 'https', '/img/frogfind.gif')
@@ -442,36 +395,15 @@ class Web(http.server.BaseHTTPRequestHandler):
         local = original in (local_ip, OLD)
         sites = self.server.cfg['sites']
         host = None if local else self.server.names.destination(original)
-        route = self.path.partition('?')[0].lower()
-        if local and route == '/maze/launch.htm':
+        path, _, query = self.path.partition('?')
+        route = path.lower()
+        if local and ramraid_web.handles(route):
             try:
-                dial.arm_redial()
+                kind, body = 'text/html', ramraid_web.render(self.server.league, route, query)
             except OSError:
-                dial.event('RAM RAID could not arm redial. Check /run/cdi-ramraid')
+                dial.event('RAM RAID redial unavailable. Check /run/cdi-ramraid')
                 self.send_error(503)
                 return
-            kind, body = 'text/html', RAMRAID_LAUNCH % ramraid.ORIGINAL_LAUNCH
-            if not self.server.game_ready:
-                body = body.replace(b'Maze 0100 - Practice Arena.', b'Redial test only. Map data unavailable.')
-            elif self.server.victory:
-                body = body.replace(b'Practice Arena.', b'Victory Lane.')
-        elif local and route in ('/cgi-bin/gamend.pl', '/cgi-bin/maze/endgame.pl'):
-            kind, body = 'text/html', ramraid_report(route, self.path.partition('?')[2], self.server.league)
-        elif local and (route in ('/maze/homepage', '/maze/homepage.html', '/ram.htm', '/maze/cancel.htm')
-                        or route in league.ROUTES or route.startswith('/maze/join/')):
-            if route == '/maze/cancel.htm':
-                dial.take_redial()
-                dial.event('RAM RAID redial cancelled')
-            home = RAMRAID_HOME
-            if self.server.victory:
-                home = home.replace(b'Network Game Test', b'Victory Lane Test')
-            kind = 'text/html'
-            body = self.server.league.render(route, self.path.partition('?')[2], home)
-            dial.event('RAM RAID registration request' if route.startswith('/maze/join/')
-                       else 'RAM RAID homepage ' + route)
-        elif local and route == '/maze/neterr.html':
-            dial.event('RAM RAID network error page')
-            kind, body = 'text/html', RAMRAID_ERROR
         elif local and route == '/news.htm':
             kind, body = 'text/html', news.picker(self.path, self.server.news)
         elif local and route == '/frog.gif':

@@ -22,7 +22,7 @@ class ChallengeTests(unittest.TestCase):
         marker = patch.object(dial, 'REDIAL', self.path.with_name('next'))
         marker.start()
         self.addCleanup(marker.stop)
-        self.session = league.Session(self.path, {i: b'fixture' for i in range(6)})
+        self.session = league.Session(self.path, SimpleNamespace(layouts=set(range(6)), victory=None))
         self.session.identify(b'first')
         self.join(self.session, 'Kingaday', 'Paul')
 
@@ -36,21 +36,21 @@ class ChallengeTests(unittest.TestCase):
             db.execute('DROP TABLE challenges')
             db.execute('PRAGMA user_version=1')
         with league.database(self.path) as db:
-            self.assertEqual(db.execute('PRAGMA user_version').fetchone()[0], 4)
+            self.assertEqual(db.execute('PRAGMA user_version').fetchone()[0], 7)
             self.assertEqual(db.execute('SELECT count(*) FROM challenges').fetchone()[0], 0)
-            self.assertEqual(db.execute('SELECT count(*) FROM mazes').fetchone()[0], 12)
-            self.assertEqual(db.execute("SELECT power FROM standings WHERE id='ra001'").fetchone()[0], 100)
+            self.assertEqual(db.execute('SELECT count(*) FROM mazes').fetchone()[0], 6)
+            self.assertEqual(db.execute("SELECT power FROM standings WHERE id='ra001'").fetchone()[0], 0)
 
     def test_invalid_selections_do_not_arm(self):
         s = self.session
-        guest = league.Session(self.path, s.layouts)
+        guest = league.Session(self.path, s.library)
         self.assertNotIn(b'raid.htm?', guest.render('/maze/raider.htm','id=zz001',b''))
         self.assertNotIn(b'raid.htm?', s.render('/maze/raider.htm','id=ra001',b''))
         self.assertNotIn(b'Start Raid', guest.render('/maze/raid.htm','id=zz001-1-'+guest.token,b''))
         for uid, number in [('zz001',90), ('zz002',1), ('ra001',12)]:
             self.assertNotIn(b'Start Raid', s.render('/maze/raid.htm', f'id={uid}-{number}-{s.token}', b''))
         self.assertNotIn(b'Start Raid', s.render('/maze/raid.htm','id=zz001-1-stale',b''))
-        s.layouts.clear()
+        s.library.layouts.clear()
         self.assertIn(b'offline', s.render('/maze/raider.htm','id=zz001',b''))
         self.assertNotIn(b'Start Raid', s.render('/maze/raid.htm', 'id=zz001-1-'+s.token, b''))
         self.assertFalse(dial.take_redial())
@@ -62,23 +62,22 @@ class ChallengeTests(unittest.TestCase):
         with patch('dial.time.monotonic',return_value=381):
             self.assertFalse(dial.take_redial())
         s.render('/maze/raid.htm','id=zz001-1-'+s.token,b'')
-        dial.arm_redial()
-        self.assertEqual(dial.take_redial(), 'test')
+        self.assertTrue(dial.take_redial())
         self.assertFalse(dial.take_redial())
 
     @unittest.skipUnless(ramraid.ASSETS.is_dir(),'requires private Issue 02 files')
     def test_all_holdings_after_redial(self):
-        maps = ramraid.layouts()
-        self.assertEqual(set(maps), set(range(6)))
+        library = ramraid.load()
+        self.assertEqual(set(library.layouts), set(range(6)))
         s = self.session
-        s.layouts = maps
+        s.library = library
         other = league.Session(self.path)
         other.identify(b'second')
         self.join(other, 'Other', 'Chris')
         with league.database(self.path) as db:
             holdings = db.execute("""SELECT m.*,p.face FROM mazes m JOIN players p ON p.id=m.owner
-                                     WHERE owner!='ra001'""").fetchall()
-        self.assertEqual(len(holdings), 12)
+                                     WHERE owner!='ra001' AND layout>=0""").fetchall()
+        self.assertEqual(len(holdings), 6)
         for maze in holdings:
             owner, layout = maze['owner'], maze['layout']
             body = s.render('/maze/raider.htm','id='+owner,b'').decode()
@@ -87,13 +86,13 @@ class ChallengeTests(unittest.TestCase):
             arg = re.search(rb'script1[?]([a-z0-9]{48})"',confirmation)[1]
             for i in (15,23,31,39,47):
                 self.assertEqual(arg[i]-48, reduce(xor,arg[:i])%10)
-            self.assertEqual((arg[16:21],arg[24:29],arg[40:47]),(b'ra001',owner.encode(),b'0000100'))
+            self.assertEqual((arg[16:21],arg[24:29],arg[40:47]),(b'ra001',owner.encode(),b'0000000'))
             resource = int(arg[2:6])
             self.assertEqual(resource,101+layout)
             ticket = dial.take_redial()
             self.assertTrue(ticket)
             self.assertFalse(dial.take_redial())
-            new = league.Session(self.path, maps)
+            new = league.Session(self.path, library)
             server = SimpleNamespace()
             owners = new.start(ticket, server)
             self.assertEqual(owners,{b'cdo'+owner.encode()})
@@ -112,5 +111,5 @@ class ChallengeTests(unittest.TestCase):
             self.assertEqual(fetch(0x83,0),(files/'paulc.fce').read_bytes())
             self.assertEqual(fetch(0x82,1),(files/'level02.cai').read_bytes().ljust(40*512,b'\0'))
         with league.database(self.path) as db:
-            self.assertEqual(db.execute("SELECT power FROM standings WHERE id='ra001'").fetchone()[0],100)
-            self.assertEqual(db.execute('SELECT count(*) FROM challenges').fetchone()[0],12)
+            self.assertEqual(db.execute("SELECT power FROM standings WHERE id='ra001'").fetchone()[0],0)
+            self.assertEqual(db.execute('SELECT count(*) FROM challenges').fetchone()[0],6)

@@ -41,14 +41,14 @@ class TestGateway(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp, patch.object(dial, 'REDIAL', Path(tmp)/'next'), \
                 patch('tone.listen') as listen, patch('dial.time.sleep') as sleep:
             # Arm during listen to verify the flag is checked after dialing.
-            listen.side_effect = lambda *_: dial.arm_redial()
+            listen.side_effect = lambda *_: dial.arm_redial('raid')
             self.assertTrue(dial.wait_for_call(Mock(), settings))
             sleep.assert_called_once_with(4)
             listen.side_effect = None
             sleep.reset_mock()
             self.assertFalse(dial.wait_for_call(Mock(), settings))
             sleep.assert_called_once_with(8)
-            dial.arm_redial()
+            dial.arm_redial('raid')
             sleep.reset_mock()
             self.assertTrue(dial.wait_for_call(Mock(), dict(settings, answer_delay=2)))
             sleep.assert_called_once_with(2)
@@ -96,13 +96,15 @@ class TestGateway(unittest.TestCase):
     def test_ramraid_redial(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(dial, 'REDIAL', Path(tmp)/'next'):
             self.assertFalse(dial.take_redial())
-            dial.arm_redial()
+            dial.arm_redial('raid')
             self.assertTrue(dial.take_redial())
             self.assertFalse(dial.take_redial())
-            dial.arm_redial()
+            dial.arm_redial('raid')
             with patch('dial.time.monotonic',return_value=dial.time.monotonic()+181):
                 self.assertFalse(dial.take_redial())
             self.assertFalse(dial.REDIAL.exists())
+            dial.REDIAL.write_text(str(dial.time.monotonic()))
+            self.assertFalse(dial.take_redial())
 
     def test_ramraid_login(self):
         port = Mock()

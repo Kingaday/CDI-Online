@@ -1,6 +1,7 @@
-"""Check the editor API without opening network ports or writing to the league."""
+"""Check the editor API using a temporary league without opening network ports."""
 from io import BytesIO
 import json
+import re
 from pathlib import Path
 import tempfile
 from types import SimpleNamespace
@@ -12,6 +13,7 @@ import editor_server
 import league
 import ramraid
 from tests.test_ramraid import decode_map
+from tests.test_scoring import result
 
 
 class Request(editor_server.Handler):
@@ -65,7 +67,7 @@ class EditorTests(EditorAPI, unittest.TestCase):
             editor_server.authorization(b'')
 
     def test_isolation(self):
-        self.lib = SimpleNamespace(slots={'101':None})
+        self.lib = SimpleNamespace(slots={'101':None},templates={})
         self.assertEqual(self.api('GET','/',host='10.77.0.1:8765')[0],403)
         self.assertEqual(self.api('DELETE','/slots/101',origin='http://other')[0],403)
         self.assertEqual(self.api('DELETE','/slots/../ramraid.db')[0],404)
@@ -79,35 +81,300 @@ class DiscEditorTests(EditorAPI, unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
-        self.lib = editor_server.Library(ramraid.ASSETS, self.root/'maps')
+        self.lib = editor_server.Library(ramraid.ASSETS, self.root/'maps', self.root/'league.db')
+
+    def state(self, key):
+        with league.database(self.lib.database) as db:
+            return self.lib.state(db, self.lib.catalog(db)[key])
+
+    @unittest.skipUnless((ramraid.ASSETS/'victory.map').is_file(), 'requires Victory Lane')
+    def test_patrol_preview_and_reopen(self):
+        raw = (ramraid.ASSETS/'victory.map').read_bytes()
+        expected = [[42,32],[42,33],[42,31],[42,32]]
+        status, data = self.api('POST','/patrol',raw)
+        self.assertEqual(status,200)
+        self.assertEqual(json.loads(data)['face'],expected)
+        self.assertEqual(self.api('POST','/patrol',raw,origin='http://elsewhere')[0],403)
+        self.assertEqual(self.api('POST','/patrol',bytes(51200))[0],400)
+        manual = ramraid.face_patrol(raw)
+        self.assertEqual(json.loads(self.api('POST','/decode',manual)[1])['patrol'],expected)
+        self.lib.page()
+        self.assertNotIn('patrol',self.state('100')['level'])
+        self.lib.update('100',self.state('100')['revision'],manual)
+        self.assertEqual(self.state('100')['level']['patrol'],expected)
+        for key in range(101,107):
+            original = (ramraid.ASSETS/f'level{key-101:03}.map').read_bytes()
+            status, data = self.api('POST','/patrol',original)
+            self.assertEqual(status,200)
+            self.assertTrue(json.loads(data)['face'])
+            self.assertNotIn('patrol',self.state(str(key))['level'])
+
+    def test_enemy_previews_and_publish(self):
+        raw = (ramraid.ASSETS/'level001.map').read_bytes()
+        status, body = self.api('POST','/patrol',raw)
+        self.assertEqual(status,200)
+        routes = json.loads(body)
+        self.assertIn('face',routes)
+        self.assertIn('39,30',routes)  # Drone
+        self.assertIn('40,12',routes)  # Surfer
+        self.assertIn('32,36',routes)  # Bug
+        self.assertNotIn('enemyPatrols',self.state('102')['level'])
+        for kind,x,y,_,flags in editor_server.maps.decode(raw)['objects']:
+            if kind==3001 or kind==9 and flags&8:
+                self.assertNotIn(f'{x//64},{y//64}',routes)
+
+    @unittest.skipUnless((ramraid.ASSETS/'victory.map').is_file(), 'requires Victory Lane')
+    def test_multiple_enemy_routes_survive_redial(self):
+        raw = bytearray((ramraid.ASSETS/'victory.map').read_bytes())
+        maps = editor_server.maps
+        count = int.from_bytes(raw[0xa100:0xa102],'big')
+        offset = 0xa102+count*maps.RECORD.size
+        raw[0xa100:0xa102]=(count+2).to_bytes(2,'big')
+        expected = {}
+        for x in (29,35):
+            maps.RECORD.pack_into(raw,offset,9,x*64,31*64,3,7)
+            offset += maps.RECORD.size
+            raw[0x9100+31*64+x]=3
+            raw[0x9100+33*64+x]=7
+            expected[f'{x},31']=[[x,31],[x,33],[x,31]]
+        raw[offset:offset+2]=bytes(2)
+        raw=bytes(raw)
+        saved = self.lib.create('title=Bug+Lane&owner=zz001&power=100',raw)
+        self.assertEqual(self.state(saved['key'])['level']['enemyPatrols'],expected)
+        server = SimpleNamespace()
+        session = league.Session(self.lib.database,ramraid.load(),edits=self.lib.edits)
+        session.identify(b'first')
+        session.render('/maze/join/'+session.token+'.htm','name=Raider',b'')
+        with patch.object(dial,'REDIAL',self.root/'next'):
+            session.render('/maze/raid.htm',f"id=zz001-{saved['slot']['id']}-"+session.token,b'')
+            session.start(dial.take_redial(),server)
+        moving=decode_map(server.assets['map 0107'])
+        self.assertEqual(ramraid.enemy_patrols(moving,maps.decode(moving)['objects']),expected)
+        self.assertEqual(json.loads(self.api('POST','/decode',raw)[1])['enemyPatrols'],expected)
+        for obj in maps.decode(raw)['objects']:
+            if obj[0] == 9:
+                self.assertNotIn(f'{obj[1]//64},31',ramraid.enemy_patrols(raw,[(*obj[:4],15)]))
+
+    def test_manage_players(self):
+        self.lib.page()
+        path = '/players'
+        roster = json.loads(self.api('GET',path)[1])
+        new = b'name=TestUser&face=Paul&kind=human&subscriber=56789'
+        status, body = self.api('POST',path,new,roster['revision'])
+        self.assertEqual(status,200,body)
+        self.assertNotIn(b'56789',body)
+        self.assertEqual(self.api('POST',path,new,roster['revision'])[0],409)
+        user = json.loads(body)
+        self.assertEqual(user['id'],'ra001')
+        for invalid in [new.replace(b'TestUser',b'Other'),new.replace(b'56789',b'11111'),
+                        new.replace(b'56789',b''),new.replace(b'Paul',b'invalid')]:
+            self.assertEqual(self.api('POST',path,invalid,user['revision'])[0],400)
+        session = league.Session(self.lib.database)
+        session.identify(b'cdo56789')
+        self.assertIn(b'TestUser',session.render('/ram.htm','',b'<!--league-->'))
+        edit = b'name=Renamed&face=Chris&kind=human&subscriber='
+        status, body = self.api('POST',path+'/ra001',edit,user['revision'])
+        self.assertEqual(status,200,body)
+        self.assertIn(b'Renamed',session.render('/ram.htm','',b'<!--league-->'))
+        status, body = self.api('POST',path+'/ra001',edit+b'99999',json.loads(body)['revision'])
+        self.assertEqual(status,200,body)
+        self.assertNotIn(b'Renamed',session.render('/ram.htm','',b'<!--league-->'))
+        session.identify(b'cdo99999')
+        self.assertIn(b'Renamed',session.render('/ram.htm','',b'<!--league-->'))
+        status, body = self.api('POST',path+'/ra001',b'successor=',json.loads(body)['revision'])
+        self.assertEqual(status,200,body)
+        self.assertNotIn(b'Renamed',body)
+        self.assertIn(b'ra002',session.render('/maze/join/'+session.token+'.htm','name=Renamed',b''))
+
+    def test_transfer_on_delete(self):
+        self.lib.page()
+        slot = self.state('102')
+        self.lib.delete('102',slot['revision'])
+        roster = self.lib.roster_page()
+        bot = b'name=Receiver&face=Paul&kind=computer&subscriber='
+        status, body = self.api('POST','/players',bot,roster['revision'])
+        self.assertEqual(status,200,body)
+        rev = json.loads(body)['revision']
+        for target in [b'',b'zz001',b'ra999']:
+            self.assertEqual(self.api('POST','/players/zz001',b'successor='+target,rev)[0],400)
+        status, body = self.api('POST','/players/zz001',b'successor=ra001',rev)
+        self.assertEqual(status,200,body)
+        reply = json.loads(body)
+        self.assertEqual(reply['deleted'][0]['owner'],'Receiver')
+        self.assertEqual(self.state('104')['owner'],'Receiver')
+        self.assertEqual(self.api('POST',f"/deleted/{slot['id']}/restore")[0],404)
+        self.lib.recover(reply['deleted'][0]['id'])
+        self.assertEqual(self.state('102')['owner'],'Receiver')
+        with league.database(self.lib.database) as db:
+            self.assertIsNone(league.standing(db,'zz001'))
+            self.assertEqual(league.standing(db,'ra001')['power'],340 if '100' in self.lib.catalog(db) else 230)
+            self.assertNotEqual(league.ensure_victory(db,reset=True),'zz001')
+            self.assertFalse(db.execute('PRAGMA foreign_key_check').fetchall())
+
+    @unittest.skipUnless((ramraid.ASSETS/'victory.map').is_file(), 'requires Victory Lane')
+    def test_edit_settings_all_layout_types(self):
+        self.lib.page()
+        raw = (ramraid.ASSETS/'level001.map').read_bytes()
+        self.lib.create('title=Test&owner=zz003&power=120',raw)
+        s = league.Session(self.lib.database,ramraid.load(),edits=self.lib.edits)
+        s.identify(b'first')
+        s.render('/maze/join/'+s.token+'.htm','name=Raider',b'')
+        for key in ['100','102','107']:
+            slot = self.state(key)
+            path = '/mazes/'+key+'/settings'
+            flag = int(not slot['stationary'])
+            form = f'title=Edited{key}&owner=zz002&power=156&stationary={flag}'.encode()
+            for invalid in [form.replace(b'156',b'099'),form.replace(b'zz002',b'noone'),
+                            form.replace(('Edited'+key).encode(),b'Silicon+Valley')]:
+                self.assertEqual(self.api('POST',path,invalid,slot['revision'])[0],400)
+            status, body = self.api('POST',path,form,slot['revision'])
+            self.assertEqual(status,200,body)
+            self.assertEqual(self.api('POST',path,form,slot['revision'])[0],409)
+            edited = self.state(key)
+            self.assertEqual(edited['level'],slot['level'])
+            self.assertEqual((edited['owner_id'],edited['power'],edited['stationary']),('zz002',156,flag))
+            self.assertEqual(edited['title'],'Edited'+key)
+            server = SimpleNamespace()
+            with patch.object(dial,'REDIAL',self.root/'next'):
+                s.render('/maze/raid.htm',f"id=zz002-{edited['id']}-"+s.token,b'')
+                s.start(dial.take_redial(),server)
+            self.assertEqual(server.assets['SBL 001'][0x1fab],0 if flag else 8)
+
+    def test_create_challenge_and_transfer(self):
+        raw = (ramraid.ASSETS/'level000.map').read_bytes()
+        session = league.Session(self.lib.database, ramraid.load(), edits=self.lib.edits)
+        session.identify(b'first')
+        session.render('/maze/join/'+session.token+'.htm','name=Raider',b'')
+        status, page = self.api('GET','/')
+        self.assertIn(b'Add to league', page)
+        self.assertIn(b'Raider', page)
+        status, payload = self.api('POST','/slots?title=Blue+Circuit&power=120&owner=zz003',raw)
+        self.assertEqual(status, 200, payload)
+        info = json.loads(payload)
+        self.assertEqual(info['key'], '107')
+        self.assertEqual(info['slot']['owner'], 'CYBERMAN')
+        self.assertEqual(self.state('107')['power'], 120)
+        profile = session.render('/maze/raider.htm','id=zz003',b'').decode()
+        query = re.search(r'raid.htm[?](id=zz003-[0-9]+-[a-f0-9]+)">Blue Circuit', profile)[1]
+        with patch.object(dial,'REDIAL',self.root/'next'):
+            launch = session.render('/maze/raid.htm', query, b'')
+            arg = re.search(rb'script1[?]([a-z0-9]{48})',launch)[1].decode()
+            self.assertEqual((arg[2:6],arg[40:47]),('0107','0000000'))
+            server = SimpleNamespace()
+            league.Session(self.lib.database,ramraid.load(),edits=self.lib.edits).start(dial.take_redial(),server)
+        self.assertEqual(decode_map(server.assets['map 0107']),raw)
+        self.assertIn(b'Maze conquered',session.report(result(arg,120)))
+        self.assertEqual(self.state('107')['owner'],'Raider')
+        self.assertNotIn(b'Blue Circuit',session.render('/maze/raider.htm','id=zz003',b''))
+        with league.database(self.lib.database) as db:
+            self.assertEqual(league.standing(db,'ra001')['power'],120)
+            self.assertEqual(league.standing(db,'zz003')['power'],110)
+        other = (ramraid.ASSETS/'level001.map').read_bytes()
+        self.assertEqual(self.api('DELETE','/mazes/107',revision=info['slot']['revision'])[0],409)
+        owned = self.state('107')
+        changed = self.lib.update('107', owned['revision'], other)
+        self.assertTrue(changed['custom'])
+        restored = self.lib.update('107', changed['revision'], None)
+        self.assertEqual(restored['revision'], owned['revision'])
+        self.assertEqual(restored['owner'], 'Raider')
+        status, payload = self.api('POST','/slots?title=Second&owner=ra001&power=100',other)
+        self.assertEqual(status,200)
+        self.assertEqual(json.loads(payload)['key'],'108')
+        self.assertEqual(self.state('108')['owner'],'Raider')
+
+    def test_stationary_and_deleted_raid(self):
+        raw = (ramraid.ASSETS/'level000.map').read_bytes()
+        path = '/slots?title=Demo&power=100&owner=zz001&stationary='
+        self.assertEqual(self.api('POST',path+'yes',raw)[0],400)
+        status, payload = self.api('POST',path+'1',raw)
+        self.assertEqual(status,200)
+        slot = json.loads(payload)['slot']
+        self.assertTrue(slot['stationary'])
+        edited = (ramraid.ASSETS/'level001.map').read_bytes()
+        new = self.lib.update('107',slot['revision'],edited)
+        s = league.Session(self.lib.database,ramraid.load(),edits=self.lib.edits)
+        s.identify(b'first')
+        s.render('/maze/join/'+s.token+'.htm','name=Raider',b'')
+        server = SimpleNamespace()
+        with patch.object(dial,'REDIAL',self.root/'next'):
+            launch = s.render('/maze/raid.htm',f"id=zz001-{slot['id']}-"+s.token,b'')
+            arg = re.search(rb'script1[?]([a-z0-9]{48})',launch)[1].decode()
+            s.start(dial.take_redial(),server)
+        self.assertEqual(decode_map(server.assets['map 0107']),edited)
+        self.assertEqual(server.assets['SBL 001'][0x1fab],0)
+        self.assertEqual(s.library.ai[0x1fab],8)
+        with league.database(self.lib.database) as db:
+            power = league.standing(db,'zz001')['power']
+        self.assertEqual(self.api('DELETE','/mazes/107',revision=new['revision'])[0],200)
+        with league.database(self.lib.database) as db:
+            self.assertNotIn('107',self.lib.catalog(db))
+            self.assertEqual(league.standing(db,'zz001')['power'],power-100)
+        restore = f"/deleted/{slot['id']}/restore"
+        self.assertEqual(self.api('POST',restore)[0],200)
+        self.assertEqual(self.api('POST',restore)[0],404)
+        self.assertIn(b'Challenge expired',s.report(result(arg,160)))
+        restored = self.state('107')
+        self.assertTrue(restored['stationary'])
+        self.assertEqual(restored['level'],new['level'])
+        self.assertNotEqual(restored['revision'],new['revision'])
+        with league.database(self.lib.database) as db:
+            self.assertEqual(league.standing(db,'zz001')['power'],power)
+
+    @unittest.skipUnless((ramraid.ASSETS/'victory.map').is_file(), 'requires Victory Lane')
+    def test_deleted_victory_stays_deleted_until_reset(self):
+        self.lib.page()
+        slot = self.state('100')
+        self.assertEqual(self.api('DELETE','/mazes/100',revision=slot['revision'])[0],200)
+        self.lib.page()
+        with league.database(self.lib.database) as db:
+            self.assertIsNone(league.ensure_victory(db))
+            self.assertNotIn('100',self.lib.catalog(db))
+            self.assertEqual(league.ensure_victory(db,reset=True),'zz001')
+            self.assertEqual(db.execute('SELECT count(*) FROM deleted_mazes').fetchone()[0],0)
+
+    def test_invalid_creations_are_atomic(self):
+        raw = (ramraid.ASSETS/'level000.map').read_bytes()
+        path = '/slots?title=New&power=110&owner=zz001'
+        for invalid in ['digital+FORTRESS','Victory+Lane','%3Cbad%3E','', 'a'*33]:
+            self.assertEqual(self.api('POST',path.replace('New',invalid),raw)[0],400)
+        for invalid in ['099','1000','abc','0.5']:
+            self.assertEqual(self.api('POST',path.replace('110',invalid),raw)[0],400)
+        self.assertEqual(self.api('POST',path.replace('zz001','ra009'),raw)[0],400)
+        self.assertEqual(self.api('POST',path,bytes(51200))[0],400)
+        self.assertEqual(self.api('POST',path,raw,origin='http://elsewhere')[0],403)
+        with league.database(self.lib.database) as db:
+            self.assertEqual(db.execute('SELECT count(*) FROM custom_maps').fetchone()[0],0)
+            self.assertEqual(db.execute('SELECT max(layout) FROM maps').fetchone()[0],5)
 
     def test_publish_restore_all(self):
         status, html = self.api('GET','/')
         self.assertEqual(status,200)
-        self.assertIn(b'Publish to Pi',html)
-        for key in self.lib.slots:
-            old = self.lib.state(key)
+        self.assertIn(b'Save league changes',html)
+        with league.database(self.lib.database) as db:
+            keys = list(self.lib.catalog(db))
+        for key in keys:
+            old = self.state(key)
             raw = (ramraid.ASSETS/('level001.map' if key=='101' else 'level000.map')).read_bytes()
             status, new = self.api('PUT','/slots/'+key,raw,old['revision'])
             self.assertEqual(status,200,new)
             self.assertTrue(json.loads(new)['custom'])
             self.assertEqual(self.api('DELETE','/slots/'+key,revision=old['revision'])[0],409)
             self.assertEqual(self.api('DELETE','/slots/'+key,revision=json.loads(new)['revision'])[0],200)
-            self.assertEqual(self.lib.state(key),old)
+            self.assertEqual(self.state(key),old)
 
     def test_redial_uses_published_map(self):
-        s = league.Session(self.root/'league.db',ramraid.layouts(),edits=self.lib.edits)
+        s = league.Session(self.root/'league.db',ramraid.load(),edits=self.lib.edits)
         s.identify(b'first')
         s.render('/maze/join/'+s.token+'.htm','name=Raider',b'')
         raw = (ramraid.ASSETS/'level000.map').read_bytes()
-        self.lib.update('102',self.lib.state('102')['revision'],raw)
+        self.lib.update('102',self.state('102')['revision'],raw)
         self.assertEqual(json.loads(self.api('POST','/decode',raw)[1])['edges'],
-                         self.lib.state('102')['level']['edges'])
+                         self.state('102')['level']['edges'])
         with self.assertRaises(ValueError):
-            self.lib.update('102',self.lib.state('102')['revision'],bytes(51200))
+            self.lib.update('102',self.state('102')['revision'],bytes(51200))
         with patch.object(dial,'REDIAL',self.root/'next'):
             s.render('/maze/raid.htm','id=zz001-2-'+s.token,b'')
             server = SimpleNamespace()
             s.start(dial.take_redial(),server)
         self.assertEqual(decode_map(server.assets['map 0102']),raw)
-        self.assertNotEqual(decode_map(s.layouts[1]),raw)
+        self.assertNotEqual(decode_map(s.library.layouts[1]),raw)

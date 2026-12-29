@@ -292,8 +292,7 @@ def pop_session(stream, write, cfg):
                     continue
                 if n not in letters and b'' in lines:
                     lines = compact_headers(lines)
-                markers = sum(b'=0A=' in row.upper() for row in lines)
-                dial.event('POP3', cmd.decode('ascii'), size, 'bytes, encoded line markers:', markers)
+                dial.event('POP3', cmd.decode('ascii'), size, 'bytes')
                 send(b'+OK %d octets' % size)
                 for s in lines:
                     send(b'.'+s if s.startswith(b'.') else s)

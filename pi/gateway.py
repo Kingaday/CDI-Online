@@ -123,7 +123,6 @@ class UDP(Private, socketserver.UDPServer):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('config')
-    parser.add_argument('--probe', action='store_true')
     parser.add_argument('--check-smtp', action='store_true', help='Test SMTP login without sending mail')
     parser.add_argument('--check-web', metavar='SITE', help='Fetch a configured site without opening the modem')
     args = parser.parse_args()
@@ -139,15 +138,13 @@ def main():
         if args.check_web not in cfg['sites']:
             parser.error('Choose a hostname from [sites]')
         raise SystemExit(web.check_web(args.check_web, cfg['sites'][args.check_web]))
-    if args.probe:
-        return dial.call(cfg, True)
     with contextlib.ExitStack() as stack:
         listeners = [(UDP, 1053, DNS), (TCP, 8110, mail.Mail),
                      (TCP, 8119, news.News), (TCP, 8080, web.Web)]
-        assets = None
+        library = None
         if ramraid.ASSETS.is_dir():
             try:
-                assets = ramraid.load()
+                library = ramraid.load()
             except (OSError, ValueError) as err:
                 dial.event('RAM RAID assets unavailable', err)
             else:
@@ -157,24 +154,19 @@ def main():
                 parser.error('Check mail.smtp_host, mail.user (full email address) and mail.password')
             listeners.append((TCP, 8025, mail.SMTP))
         names = Addresses(cfg)
-        maps = ramraid.layouts() if assets else {}
-        victory = assets is not None and (ramraid.ASSETS / 'victory.map').exists()
-        session = league.Session(layouts=maps, victory=victory, edits=league.EDITS)
+        session = league.Session(library=library, edits=league.EDITS)
         game_server = None
-        if maps:
-            dial.event('RAM RAID league layouts ready', len(maps))
+        if library:
+            dial.event('RAM RAID league layouts ready', library.layout_count)
         for cls, port, handler in listeners:
             srv = stack.enter_context(cls((PI, port), handler))
             srv.news = news_settings
             srv.cfg, srv.names = cfg, names
             if handler is ramraid.Game:
                 game_server = srv
-                srv.assets = assets
-                dial.event('RAM RAID map 0100 ready', len(assets['map 0100']) // ramraid.BLOCK, 'fragments')
+                srv.assets = None  # Only an accepted league ticket selects a download.
             if handler is web.Web:
                 srv.league = session
-                srv.game_ready = assets is not None
-                srv.victory = victory
                 srv.frog = web.FrogStore(names.reader_site)
             threading.Thread(target=srv.serve_forever,daemon=True).start()
 

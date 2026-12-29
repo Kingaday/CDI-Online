@@ -9,12 +9,15 @@ import news
 def settings(**overrides):
     with open('example.toml', 'rb') as src:
         cfg = tomllib.load(src)
-    cfg['news']['post_as'] = ''  # Reader tests are independent of the installed sender.
     cfg['news'].update(overrides)
     return news.Settings.from_config(cfg)
 
 
 class ReaderTests(unittest.TestCase):
+    def test_example_is_read_only(self):
+        self.assertEqual(settings().post_as, '')
+        self.assertNotIn(b'href="post:', news.picker('/news.htm', settings()))
+
     def exchange(self, request, replies=b''):
         sent = io.BytesIO()
         output = io.BytesIO()

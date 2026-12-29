@@ -27,6 +27,11 @@ ICONS = {1: 'S', 8: 'F', 9: 'B', 16: 'C', 58: 'b', 3001: 'M', 3002: 'G',
          2012: '+', 2013: '↑', 2023: '↓'}
 
 
+# Class 1 sprites with a forward step followed by the NavGrid callback.
+PATROL_STEPS = {8: 8, 9: 4, 16: 8, 58: 4, 3002: 4, 3005: 16, 3006: 8}
+PATROL_HOLD = (9, 58, 3002)
+
+
 def table(data, offset, record):
     count, = unpack_from('>H', data, offset)
     start = offset + 2
@@ -63,7 +68,7 @@ def decode(data):
 
 def payload_for(maps):
     levels = [decode(raw) for raw in maps]
-    payload = dict(levels=levels, groups=OBJECTS, doors=DOORS, colours=COLOURS, icons=ICONS)
+    payload = dict(levels=levels, patrolSteps=PATROL_STEPS, patrolHold=PATROL_HOLD, groups=OBJECTS, doors=DOORS, colours=COLOURS, icons=ICONS)
     payload["raw"] = [base64.b64encode(raw).decode("ascii") for raw in maps]
     return payload
 
@@ -71,5 +76,5 @@ def payload_for(maps):
 def build(payload):
     template = (HERE / 'mazes.html').read_text(encoding='utf8')
     script = '\n'.join((HERE / n).read_text(encoding='utf8')
-                       for n in ('model.js', 'native.js', 'mazes.js', 'league.js'))
+                       for n in ('model.js', 'native.js', 'patrol.js', 'mazes.js', 'league.js'))
     return template.replace('/*DATA*/', json.dumps(payload).replace('<', r'\u003c')).replace('/*EDITOR*/', script)

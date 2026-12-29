@@ -196,13 +196,13 @@ class FrogFindTest(unittest.TestCase):
 
     def homepage_request(self, address, path, game_ready=False, victory=False):
         from types import SimpleNamespace
-        srv = SimpleNamespace(game_ready=game_ready,server_address=(gateway.PI, 8080), cfg={'sites':{}},names=self.names,news=self.news,frog=self.store)
-        srv.victory = victory
+        srv = SimpleNamespace(server_address=(gateway.PI, 8080), cfg={'sites':{}},names=self.names,news=self.news,frog=self.store)
         if not hasattr(self, 'session'):
             tmp = tempfile.TemporaryDirectory()
             self.addCleanup(tmp.cleanup)
             self.session = league.Session(Path(tmp.name)/'test.db')
             self.session.identify(b'cdo12345')
+        self.session.library = SimpleNamespace(victory=victory, layouts={1: b'map'}) if game_ready else None
         srv.league = self.session
         client = Mock()
         client.makefile.return_value = io.BytesIO(b'GET '+path+b' HTTP/1.0\r\n\r\n')
@@ -232,9 +232,11 @@ class FrogFindTest(unittest.TestCase):
                     self.assertTrue(headers.startswith(b'HTTP/1.0 200 '))
                     self.assertIn(b'Content-Length: %d' % len(body), headers)
                     self.assertIn(b'Content-Type: text/html', headers)
-                    links = re.findall(rb'href="file:/cgi-bin/script1\?([a-z0-9]{48})"', body)
-                    self.assertEqual([arg[2:6] for arg in links], [b'0000', b'0002'])
-                    self.assertIn(b'http://10.77.0.1/maze/launch.htm', body)
+                    self.assertNotIn(b'file:/cgi-bin/script1', body)
+                    self.assertNotIn(b'Practice Arena', body)
+                    self.assertNotIn(b'More Practice', body)
+                    self.assertIn(b'League table', body)
+                    self.assertNotIn(b'/maze/launch.htm', body)
                     self.assertNotIn(b'FrogFind', body)
                 error = self.homepage_request(addr, b'/maze/neterr.html')
                 self.assertIn(b'http://10.77.0.1/ram.htm', error)
@@ -246,22 +248,22 @@ class FrogFindTest(unittest.TestCase):
         with patch('web.fetch') as external, patch('dial.arm_redial') as arm, \
                 patch('sys.stdout', new_callable=io.StringIO) as log:
             home = get(b'/maze/homepage.html')
-            self.assertIn(b'Victory Lane Test', home)
+            self.assertNotIn(b'Victory Lane Test', home)
             self.assertIn(b'Register now', home)
             form = get(b'/maze/register.htm')
             action = re.search(rb'action="http://10.77.0.1(/maze/join/[^"]+)"', form)[1]
             response = get(action+b'?name=Kingaday&face=Chris')
             self.assertIn(b'Raider ra001', response)
-            self.assertIn(b'Rank 6 / Power 100', get(b'/ram.htm'))
+            self.assertIn(b'Rank 6 / Power 0', get(b'/ram.htm'))
             self.assertIn(b'MAINFRAME', get(b'/maze/table.htm'))
-            self.assertIn(b'Silicon Valley', get(b'/maze/raider.htm?id=ra001'))
+            self.assertIn(b'None', get(b'/maze/raider.htm?id=ra001'))
             arm.assert_not_called()
-            self.assertIn(b'Victory Lane', get(b'/maze/launch.htm'))
-            arm.assert_called_once()
+            self.assertIn(b'Victory Lane', get(b'/maze/raider.htm?id=zz001'))
+            arm.assert_not_called()
             self.session = league.Session(self.session.path)
             self.session.identify(b'cdo12345')
             self.assertIn(b'Power rating 160', get(b'/cgi-bin/gamend.pl?03020548aa001270aa002310916000005000'))
-            self.assertIn(b'Rank 6 / Power 100', get(b'/ram.htm'))
+            self.assertIn(b'Rank 6 / Power 0', get(b'/ram.htm'))
             self.assertNotIn('Kingaday', log.getvalue())
             self.assertNotIn(self.session.token, log.getvalue())
             self.assertNotIn(action.decode(), log.getvalue())
@@ -272,7 +274,7 @@ class FrogFindTest(unittest.TestCase):
             return self.homepage_request(web.OLD, path, True, True)
         with tempfile.TemporaryDirectory() as tmp, patch.object(dial, 'REDIAL', Path(tmp)/'next'), \
                 patch('web.fetch') as external:
-            self.session = league.Session(Path(tmp)/'league.db', {1: b'map'})
+            self.session = league.Session(Path(tmp)/'league.db')
             self.session.identify(b'first')
             get(b'/maze/join/'+self.session.token.encode()+b'.htm?name=Player')
             table = get(b'/maze/table.htm')
@@ -283,7 +285,7 @@ class FrogFindTest(unittest.TestCase):
             self.assertIn(b'Owner MAINFRAME', body)
             self.assertIn(b'file:/cgi-bin/script1?010102', body)
             self.assertTrue(dial.REDIAL.exists())
-            self.assertIn(b'Victory Lane Test', get(b'/maze/cancel.htm'))
+            self.assertIn(b'My mazes', get(b'/maze/cancel.htm'))
             self.assertFalse(dial.REDIAL.exists())
             external.assert_not_called()
 
@@ -301,22 +303,15 @@ class FrogFindTest(unittest.TestCase):
             self.assertNotIn(query.decode(), log.getvalue())
             upstream.assert_not_called()
 
-    def test_ramraid_redial_page(self):
-        with patch('dial.arm_redial') as arm, patch('dial.take_redial') as cancel:
-            self.homepage_request(web.OLD, b'/ram.htm')
+    def test_retired_launch_link_reopens_league(self):
+        with patch('dial.arm_redial') as arm:
+            for ready, victory in ((False,False), (True,False), (True,True)):
+                page = self.homepage_request(gateway.PI, b'/maze/launch.htm', ready, victory)
+                self.assertIn(b'League table', page)
+                self.assertNotIn(b'Network Game Test', page)
+                self.assertNotIn(b'Victory Lane Test', page)
+                self.assertNotIn(b'file:/cgi-bin/script1', page)
             arm.assert_not_called()
-            launch = self.homepage_request(gateway.PI, b'/maze/launch.htm')
-            arm.assert_called_once_with()
-            self.assertIn(b'Map data unavailable',launch)
-            ready = self.homepage_request(gateway.PI, b'/maze/launch.htm', game_ready=True)
-            self.assertIn(b'Maze 0100 - Practice Arena',ready)
-            victory = self.homepage_request(gateway.PI, b'/maze/launch.htm', True, True)
-            self.assertIn(b'Maze 0100 - Victory Lane', victory)
-            self.assertIn(b'file:/cgi-bin/script1?0101000303502050aa029676ab0292240012030012345670', victory)
-            self.assertNotIn(b'aa001', ready)
-            self.assertIn(b'file:/cgi-bin/script1?0101000303502050aa029676ab0292240012030012345670', launch)
-            self.assertIn(b'Register now', self.homepage_request(gateway.PI, b'/maze/cancel.htm'))
-            cancel.assert_called_once_with()
 
     def test_ramraid_path_on_external_site(self):
         with patch('web.fetch', return_value=('text/html', b'External page')) as upstream:

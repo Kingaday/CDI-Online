@@ -19,8 +19,8 @@ ProtectSystem=strict
 ProtectHome=yes
 PrivateTmp=yes
 PrivateDevices=yes
-ReadWritePaths=/var/lib/cdi/maps
-InaccessiblePaths=-/etc/cdi.toml -/var/lib/cdi/ramraid.db
+ReadWritePaths=/var/lib/cdi
+InaccessiblePaths=-/etc/cdi.toml
 UMask=0077
 
 [Install]

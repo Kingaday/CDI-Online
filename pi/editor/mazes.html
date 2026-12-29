@@ -11,12 +11,12 @@ h1 span{font-size:12px;color:#7de3ca;display:block;letter-spacing:.16em}
 button,input,select{font:inherit;color:inherit;background:#182e41;border:1px solid #335168;border-radius:6px;padding:7px 10px;max-width:100%}
 button,select,input[type=checkbox]{cursor:pointer}
 button:hover:enabled{background:#264660}
-button.active,button.active:hover:enabled,#save{color:#08151f;background:#7de3ca;border-color:#7de3ca}
+button.active,button.active:hover:enabled{color:#08151f;background:#7de3ca;border-color:#7de3ca}
 button:disabled{opacity:.42;cursor:default}
 #name{width:180px;flex:auto}
 nav{margin:14px 0 8px}#hint,small,footer{color:#aac2cd}
 #hint{min-height:24px}#workspace{display:grid;grid-template-columns:minmax(0,1fr) 265px;gap:14px}
-#view,aside{height:clamp(460px,calc(100dvh - 255px),1000px);background:#101f2d;border:1px solid #294457;border-radius:8px;overflow:auto}
+#view,aside{height:clamp(420px,calc(100dvh - 345px),950px);background:#101f2d;border:1px solid #294457;border-radius:8px;overflow:auto}
 #view{background:#061019;overscroll-behavior:contain}
 canvas{display:block;margin:auto;touch-action:none;cursor:crosshair}
 aside{padding:10px}h2{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:#7de3ca;margin:13px 0 5px}
@@ -31,25 +31,85 @@ footer{justify-content:space-between;margin:9px 0;font:13px monospace}
 @media(max-width:780px){#workspace{grid-template-columns:1fr}#view{height:65dvh}aside{height:auto}#palette{columns:2}#palette>div{break-inside:avoid}button{padding:6px}}
 #league{padding:10px 12px;border:1px solid #335168;border-radius:8px;margin-top:12px;background:#102234}
 #league strong{color:#7de3ca;font-size:12px;letter-spacing:.1em}
-#league small{flex:1;min-width:170px}
 #publish{background:#7de3ca;color:#07141d;font-weight:600}
-#result{color:#ffcb84;display:block}
-#league:not([hidden])~#workspace :is(#view,aside){height:clamp(420px,calc(100dvh - 345px),950px)}
+#result,#create-error,#player-error{color:#ffcb84;display:block}
+#slot{max-width:min(100%,390px)}
+#delete,#remove-player{color:#ffb4a9}#league .row button{flex:none;padding:6px 10px}
+#context{margin-right:auto}#context small,dialog small{display:block}
+#files button{margin:14px 0 4px}dialog label.check{display:flex;align-items:center}
+#name[readonly]{border:none;background:none;padding:0;width:min(32ch,100%)}
+[hidden]{display:none!important}
+#add-maze{border-color:#7de3ca;color:#7de3ca}
+dialog{background:#101f2d;color:inherit;border:1px solid #335168;border-radius:12px;padding:22px;width:min(410px,94vw)}
+dialog::backdrop{background:#020a12bf}
+dialog h2{margin-top:0;font-size:15px}
+dialog label{display:grid;gap:4px;margin:12px 0}
+dialog .row{margin-top:18px}
+#confirm-add,#save-player{background:#7de3ca;color:#08151f;font-weight:600}
+#patrol-panel{padding-bottom:10px;margin-bottom:10px;border-bottom:1px solid #335168}
+#patrol-panel .row{margin-top:7px}
+#patrol-panel strong{color:#ffd477}
+#patrol-status{display:block;margin-top:6px;overflow-wrap:anywhere}
+#patrol-status.invalid{color:#ff987c}
+#patrol-visible,#all-patrols{accent-color:#ffd477}
+#patrol-target{margin-top:7px;width:100%}
+#patrol-panel small{line-height:1.35}
 </style>
 <main>
 <header><h1>RAM RAID<span>MAZE EDITOR</span></h1>
-<select id="source" aria-label="Original level"><option value="">Disc maps…</option></select>
-<button id="new">New maze</button><button id="open">Open JSON</button>
-<input hidden id="file" type="file" accept=".json,application/json">
-<input id="name" aria-label="Maze name" maxlength="64">
-<button id="save">Save JSON</button><button id="export">Export .map</button></header>
-<section id="league" hidden>
-<div class="row"><strong>LEAGUE</strong>
-<select id="slot" aria-label="League destination"></select>
-<button id="reload">Load active</button><button id="publish">Publish to Pi</button>
-<button id="restore">Restore original</button>
-<small>Shared by all owners. Changes apply on the next ranked download.</small></div>
+<select id="slot" aria-label="Open league maze"><option value="">Open league maze…</option></select>
+<select id="source" aria-label="Start from a disc template"><option value="">Use disc template…</option></select>
+<button id="new">New blank maze</button><button id="open">Open file (.json / .map)…</button>
+<input hidden id="file" type="file" accept=".json,application/json,.map">
+<button id="downloads">Download…</button>
+<button id="manage">Manage players</button>
+<select hidden id="deleted" aria-label="Restore deleted maze"></select></header>
+<dialog id="files"><h2>Download a copy</h2>
+<small>Files contain the design only. Ownership, power and face movement stay on the Pi.</small>
+<button id="save">Save project (.json)</button><small>Keep editing later with Open file. Includes unfinished work.</small>
+<button id="export">Export .map</button><small>Compile a game file. Reopening it may change geometry and visibility data.</small>
+<form method="dialog"><button>Close</button></form></dialog>
+<section id="league">
+<div class="row"><div id="context"><strong id="mode"></strong> <input id="name" aria-label="Design name" maxlength="64">
+<small id="description"></small></div>
+<button id="settings">Edit maze settings</button>
+<button id="publish">Save league changes</button>
+<select id="replace" aria-label="Replace a league maze"></select>
+<button id="add-maze">Add to league…</button>
+<button id="reload">Discard edits</button><button id="restore">Reset design</button>
+<button id="delete">Delete maze…</button></div>
 <span id="result" role="status"></span></section>
+<dialog id="create-maze">
+<form id="create-form">
+<h2 id="maze-heading">Add a league maze</h2>
+<small id="maze-note">Save the current design in a new slot. The selected owner gains the maze’s power immediately.</small>
+<label>Maze title<input id="create-title" required maxlength="32" autocomplete="off"></label>
+<label>Owner<select id="create-owner" required><option value="">Choose a raider…</option></select></label>
+<label>Power<input id="create-power" type="number" min="100" max="999" value="110" required></label>
+<small>Choose a target the player can reach. The score must equal or exceed this value to win.</small>
+<label class="check"><input id="create-stationary" type="checkbox"> Stationary face</label>
+<small>Keep the face still for an easier target. Leave unchecked for normal movement.</small>
+<span id="create-error" role="alert"></span>
+<div class="row"><button id="cancel-add" type="button">Cancel</button><button id="confirm-add" type="submit">Add maze</button></div>
+</form>
+</dialog>
+<dialog id="players">
+<form id="player-form">
+<h2>Manage players</h2>
+<label>League player<select id="player-list"></select></label>
+<small id="player-summary"></small>
+<label>Type<select id="player-kind"><option value="computer">Computer opponent</option><option value="human">CD-i player</option></select></label>
+<label>Name<input id="player-name" required maxlength="12" pattern="[a-zA-Z0-9]{1,12}" autocomplete="off"></label>
+<small>Use 1–12 letters or digits.</small>
+<label>Face<select id="player-face"><option>Chris</option><option>Paul</option></select></label>
+<label id="subscriber-label">Aberdeen subscriber ID<input id="subscriber" maxlength="32" pattern="[a-zA-Z0-9]+" autocomplete="off">
+<small id="subscriber-note"></small></label>
+<label id="successor-label">Transfer mazes on deletion<select id="successor"></select>
+<small>Only used when deleting this player. Includes deleted mazes awaiting recovery.</small></label>
+<span id="player-error" role="alert"></span>
+<div class="row"><button id="close-players" type="button">Close</button><button id="remove-player" type="button">Delete player…</button><button id="save-player" type="submit">Add player</button></div>
+</form>
+</dialog>
 <nav>
 <button data-tool="inspect">Inspect</button><button data-tool="wall">Draw wall</button>
 <button data-tool="move">Move</button><button data-tool="erase">Erase</button>
@@ -62,12 +122,20 @@ footer{justify-content:space-between;margin:9px 0;font:13px monospace}
 <div id="hint"></div>
 <div id="workspace">
 <div id="view"><canvas aria-label="64 by 64 maze drawing surface"></canvas></div>
-<aside><div class="row"><button id="all">Show all</button><button id="none">Walls only</button></div>
+<aside><section id="patrol-panel">
+<div class="row"><label><input id="patrol-visible" type="checkbox" checked> <strong>Patrols</strong></label>
+<label><input id="all-patrols" type="checkbox" checked> Show all</label></div>
+<select id="patrol-target" aria-label="Select face or enemy"></select>
+<div class="row"><button id="find-face">Find selected</button><button data-tool="patrol" id="draw-patrol">Draw patrol</button></div>
+<div class="row"><button id="close-patrol">Close loop</button><button id="reset-patrol">Reset route</button></div>
+<small id="patrol-status" role="status"></small>
+</section>
+<div class="row"><button id="all">Show all</button><button id="none">Walls only</button></div>
 <h2>Placement palette</h2><small>Pick a row to place. Tick to show.</small><div id="palette"></div></aside>
 </div>
 <footer><span id="status"></span><span id="info"></span></footer>
 <div id="notice" role="status"></div>
-<small>Save JSON for an editable local copy. Experimental .map export · Shaded strips are controlled passages. Test custom layouts on hardware.
+<small>Shaded strips are controlled passages. Test custom layouts on hardware.
 All recorded placements are shown regardless of difficulty. Purple switch behaviour is unknown.</small>
 </main>
 <script>

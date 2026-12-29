@@ -26,6 +26,60 @@ def decode_map(stream):
 
 
 class RAMRaidTest(unittest.TestCase):
+    @unittest.skipUnless((rr.ASSETS/'victory.map').is_file(), 'requires Victory Lane')
+    def test_face_turns_inside_lane(self):
+        library = rr.load()
+        original = library.victory_raw
+        for layout in (rr.VICTORY, 6):
+            args = dict(layout=layout, player_face='Paul', owner_face='Chris')
+            raw = None if layout == rr.VICTORY else original
+            key = 'map 0100' if layout == rr.VICTORY else 'map 0107'
+            download = library.download(args,raw,stationary=False)
+            maze = decode_map(download[key])
+            self.assertEqual(download['SBL 001'][0x1fab],8)
+            face = next(o for o in rr.maps.decode(maze)['objects'] if o[0]==8)
+            _,x,y,direction,_ = face
+            visited = set()
+            for _ in range(320):
+                self.assertIn(direction,(3,7))
+                y += 8 if direction==3 else -8
+                self.assertEqual(x,42*64)
+                self.assertTrue(31*64 <= y <= 33*64)
+                if y%64 == 0:
+                    visited.add(y//64)
+                    direction = maze[0x9100+y+42] or direction
+            self.assertEqual(visited,{31,32,33})
+            self.assertEqual(maze[:0x9100],original[:0x9100])
+            self.assertEqual(decode_map(library.download(args,raw,stationary=True)[key]),original)
+        blocked = bytearray(original)
+        for x,y in [(41,32),(43,32),(42,31),(42,33)]:
+            blocked[0x9100+64*y+x] = 0x10
+        fallback = library.download(args,bytes(blocked),stationary=False)
+        self.assertEqual(fallback['SBL 001'][0x1fab],0)
+        self.assertEqual(decode_map(fallback[key]),blocked)
+        self.assertEqual(library.ai[0x1fab],8)
+
+    @unittest.skipUnless((rr.ASSETS/'level009.map').is_file(), 'requires extracted maps')
+    def test_preserve_disc_patrols(self):
+        for i in [0,1,2,3,4,5,8]:
+            raw = (rr.ASSETS/f'level{i:03}.map').read_bytes()
+            self.assertEqual(rr.face_patrol(raw),raw)
+
+    @unittest.skipUnless((rr.ASSETS/'level009.map').is_file(), 'requires extracted maps')
+    def test_library_reuses_verified_maps(self):
+        with patch.object(rr, 'encode_map', wraps=rr.encode_map) as encode:
+            library = rr.load()
+            count = len(rr.MAP_DIGESTS) + int(library.victory is not None)
+            self.assertEqual(encode.call_count, count)
+            with patch.object(Path, 'read_bytes', side_effect=AssertionError('unexpected reread')):
+                challenge = dict(layout=0, player_face='Paul', owner_face='Chris')
+                first = library.download(challenge)
+                first['map 0101'] = b'override'
+                raid = library.download(challenge)
+                self.assertIs(raid['map 0101'], library.layouts[0])
+                self.assertEqual(raid['SBL 001'][0x1fab], 8)
+            self.assertEqual(encode.call_count, count)
+
     def test_fragment_retry_burst(self):
         peer = ('10.77.0.2', 6666)
         server = Mock(assets={'map 0100': b'A' * (49*512)})
@@ -84,10 +138,12 @@ class RAMRaidTest(unittest.TestCase):
 
     @unittest.skipUnless(rr.ASSETS.is_dir(),'requires private Issue 02 files')
     def test_issue02_download(self):
-        assets = rr.load()
-        victory = (rr.ASSETS/'victory.map').exists()
+        library = rr.load()
+        victory = bool(library.victory)
+        assets = library.download(dict(layout=rr.VICTORY if victory else 0,
+                                       player_face='Chris', owner_face='Paul'))
         for cmd, resource, name, count, filename in [
-                (0x81,100,b'cdo12345',7 if victory else 49,'victory.map' if victory else 'level000.map'),
+                (0x81,100 if victory else 101,b'cdo12345',7 if victory else 49,'victory.map' if victory else 'level000.map'),
                 (0x83,0,b'cdoab029',2,'paulc.fce'),
                 (0x83,0,b'cdoaa001',2,'chris.fce'),
                 (0x83,0,b'cdo12345',2,'chris.fce'),

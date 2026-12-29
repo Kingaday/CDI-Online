@@ -14,10 +14,16 @@ backup=$(sudo mktemp -d /var/backups/cdi-ramraid-XXXXXXXX)
 sudo cp -a /opt/cdi "$backup/"
 echo "Original software saved in $backup/cdi"
 sudo systemctl stop cdi.service
+if sudo test -f /var/lib/cdi/ramraid.db; then
+    sudo cp -a /var/lib/cdi "$backup/league"
+    echo "League data saved in $backup/league"
+fi
 sudo install -m 755 network /opt/cdi/
-sudo install -m 644 gateway.py ramraid.py web.py dial.py tone.py /opt/cdi/
+sudo install -m 644 gateway.py ramraid.py league.py web.py dial.py tone.py /opt/cdi/
+sudo install -d -o cdi -g cdi -m 700 /var/lib/cdi
+sudo -u cdi python3 /opt/cdi/league.py
 sudo install -d -m 755 /opt/cdi/ramraid-data
-sudo install -m 644 ramraid-data/level000.map ramraid-data/chris.fce \
+sudo install -m 644 ramraid-data/level00[0-5].map ramraid-data/chris.fce \
     ramraid-data/paulc.fce ramraid-data/level02.cai /opt/cdi/ramraid-data/
 if test -f ramraid-data/victory.map; then
     sudo install -m 644 ramraid-data/victory.map /opt/cdi/ramraid-data/

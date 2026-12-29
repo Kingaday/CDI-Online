@@ -39,7 +39,9 @@ sudo cp -a /opt/cdi /etc/cdi.toml "$backup/" &&
 echo "Backup saved in $backup" &&
 sudo systemctl stop cdi.service &&
 sudo install -m 755 network /opt/cdi/ &&
-sudo install -m 644 web.py ramraid.py mail.py news.py dial.py tone.py preflight.py gateway.py /opt/cdi/ &&
+sudo install -m 644 web.py ramraid.py league.py mail.py news.py dial.py tone.py preflight.py gateway.py /opt/cdi/ &&
+sudo install -d -o cdi -g cdi -m 700 /var/lib/cdi &&
+sudo -u cdi python3 /opt/cdi/league.py &&
 sudo cmp /etc/cdi.toml "$backup/cdi.toml" &&
 sudo -u cdi /usr/bin/python3 /opt/cdi/preflight.py &&
 sudo systemctl start cdi.service
@@ -105,7 +107,7 @@ The Dell needs a Linux driver exposing a usable serial modem with AT commands an
 
 ### Version 2 profile
 
-Select the first number **01224418025** (Aberdeen) on the CD-i, using tone dialing on the isolated line. The Pi answers on detection of dialing and does not check the number. The disc maps this entry to Pipex, provider 0. Enter any subscriber ID and password the player accepts, for example **12345** and **DDDDD**. The Pi prompts for both and discards the replies. Use dummy values because the modem link carries them in plain text. If protocol selection is available choose SLIP. This profile was verified on Issue 02 hardware. Saved settings could change the protocol.
+Select the first number **01224418025** (Aberdeen) on the CD-i, using tone dialing on the isolated line. The Pi answers on detection of dialing and does not check the number. The disc maps this entry to Pipex, provider 0. Enter any subscriber ID and password the player accepts, for example **12345** and **DDDDD**. The Pi discards the password. The league recognises a registered profile by a hash of the dial-in name. Use dummy values because the modem link carries them in plain text. If protocol selection is available choose SLIP. This profile was verified on Issue 02 hardware. Saved settings could change the protocol.
 
 **Access control.** Anyone who can call the modem can read and permanently delete mail, send messages and post to Usenet when those services are configured. Keep the line private, including on a PBX.
 
@@ -117,7 +119,9 @@ Use a dedicated Pi with no conflicting 10.77.0.1 or 10.77.0.2 address, cdi0 inte
 sudo adduser --system --group --no-create-home cdi
 sudo adduser cdi dialout
 sudo install -d -m 755 /opt/cdi
-sudo install -m 644 gateway.py web.py ramraid.py mail.py news.py dial.py tone.py preflight.py /opt/cdi/
+sudo install -m 644 gateway.py web.py ramraid.py league.py mail.py news.py dial.py tone.py preflight.py /opt/cdi/
+sudo install -d -o cdi -g cdi -m 700 /var/lib/cdi
+sudo -u cdi python3 /opt/cdi/league.py
 sudo install -m 755 network /opt/cdi/
 sudo install -m 644 cdi.service /etc/systemd/system/
 sudo test -e /etc/cdi.toml || sudo install -o root -g cdi -m 640 example.toml /etc/cdi.toml
@@ -185,7 +189,7 @@ The optional Phase 3 upgrade maps the disc's Practice Arena to online maze
 0100. Use a working Issue 02 gateway. The source checkout alone contains
 no maps, faces or AI. On the Mac, place the raw Issue 02 ISO in the project
 root and run `python3 -m research.package_ramraid`. The resulting private ZIP
-includes four files from your disc. Keep it out of Git and public releases.
+includes six layouts, two faces and one AI file from your disc. Keep it out of Git and public releases.
 
 Transfer the ZIP to the Pi using SCP. Between calls, run these commands as
 your regular Pi user. This tests the archive and backs up the old software
@@ -201,7 +205,108 @@ sudo journalctl -n 25 -fu cdi.service
 Check for `RAM RAID map 0100 ready 49 fragments` and the dial tone. If the
 assets are absent or fail verification the browser, practice links and
 other gateway services are still available. Run
-`sudo -u cdi python3 /opt/cdi/ramraid.py` to check all four installed files.
+`sudo -u cdi python3 /opt/cdi/ramraid.py` to check the installed files.
+
+### RAM RAID league
+
+Use the [Victory Lane build](#victory-lane-test-for-maze-0100) to retain
+the stationary face test. The installer creates a private directory for
+`/var/lib/cdi/ramraid.db` and backs up any existing league alongside
+the old software. The league is independent of the map files and TOML.
+The database stays on the Pi across calls, reboots and upgrades.
+
+1. Dial in with your usual CD-i subscriber ID and open RAM RAID on the
+   disc or enter `http://10.77.0.1/ram.htm` in Goto.
+2. Select **Register now**, enter 1–12 ASCII letters or digits and choose
+   Chris or Paul. League downloads use the faces selected by the player and owner.
+   Names must be unique regardless of case. The first player receives
+   ID ra001 and owns Silicon Valley worth 100 power.
+3. Return to **RAM RAID home**. Select **My mazes** or **League table**.
+   Select any raider to see their holdings. Five computer players start
+   with 450, 330, 220, 120 and 110 power. Equal totals share a rank.
+4. Redial with the same subscriber ID to recover the same profile.
+   Different subscribers can register independently. Anyone using the
+   same dial-in name shares the profile, regardless of password.
+5. **Victory Lane Test** works before and after registration. Its fixed
+   test IDs and power reports have no effect on the league.
+
+Power is the sum of all owned maze values, including zero for players
+without mazes. Practice games and the standalone Victory Lane Test remain
+unranked. To check the installed database between calls, run
+`sudo -u cdi python3 /opt/cdi/league.py`. This prints the raider count,
+including computer players.
+
+### Challenge an opponent
+
+Install the current archive to upgrade the league in place. Look for
+`RAM RAID league layouts ready 6`. Log in with your registered subscriber
+ID. Go to **League table**, select **MAINFRAME**, then **Digital Fortress**.
+The confirmation page shows the current owner, maze power and your
+league power. Select **Start Raid** within 180 seconds or choose **Cancel**
+to clear the redial. If a link expires, reopen the opponent profile.
+
+The journal should show `RAM RAID challenge armed 0102 Digital Fortress`
+and, on the second call, `RAM RAID challenge map 0102 ready 32 fragments`.
+Ignore the earlier startup message for slot 0100. Expect two fragments
+per face and 40 SBL fragments. The face moves in league mazes.
+
+After winning, choose upload and follow the report link with the same
+subscriber ID before selecting another challenge. Reach at least the
+maze value (minimum 100) to take ownership. Digital Fortress requires
+110. Even a run worth 160 transfers exactly 110 league power from its
+owner to you. A lower score leaves ownership unchanged. Refreshing a
+reported result cannot award it again. Phase 5C attempts are unranked.
+
+**Quick scoring test** using the Victory Lane archive only
+
+1. On the Digital Fortress confirmation page choose **Rehearse on Victory Lane**,
+   then **Start Victory Lane**. The Pi serves the short maze in slot 0100.
+2. Collect all 16 smileys, shoot the stationary face, choose upload and
+   follow the report link. Expect a rating of 160 and a projected gain of 110.
+3. With the starting holdings you should see 100 to 210 for your player
+   and 450 to 340 for MAINFRAME. Check **League table**. The rehearsal
+   records the run but rolls back the transfer, so both totals stay unchanged.
+   Look for `RAM RAID league rehearsal`. Ranked reports log
+   `RAM RAID league maze transferred` or `RAM RAID league below target`.
+
+**Temporary ranked Victory Lane**
+
+With the Victory Lane package installed, run the following between calls.
+
+```sh
+sudo -u cdi python3 /opt/cdi/league.py --ranked-victory on
+```
+
+This adds one 110-power holding to MAINFRAME. Go to **League table**,
+**MAINFRAME**, **Victory Lane**, **Start Raid**. Upload the result and
+open the report link. A rating of 110 or more transfers the holding.
+With starting totals, MAINFRAME goes from 560 to 450 and you go from
+100 to 210. Redial and check **My mazes**. The homepage test and
+rehearsals remain unranked.
+
+To retire just this holding and subtract its 110 power from its current
+owner, run the following between calls.
+
+```sh
+sudo -u cdi python3 /opt/cdi/league.py --ranked-victory off
+```
+
+The change persists across restarts. Repeating `on` while active preserves
+ownership. Turning it off then on starts a fresh test with MAINFRAME.
+
+| Maze | Disc layout | Network ID | Fragments |
+| --- | --- | --- | --- |
+| Silicon Valley | 000 | 0101 | 49 |
+| Digital Fortress | 001 | 0102 | 32 |
+| Memory Bank | 002 | 0103 | 37 |
+| Data Prison | 003 | 0104 | 35 |
+| Circuit Breaker | 004 | 0105 | 40 |
+| System Failure | 005 | 0106 | 43 |
+
+Only registered raiders can challenge other owners. You cannot challenge
+your own holdings. A missing optional layout appears offline. The same
+layout can belong to several players as separate holdings. The **Victory
+Lane Test** entry still uses slot 0100 with stationary AI.
 
 ### Test on the CD-i
 
@@ -216,7 +321,7 @@ for the screen to go black and the game to start. Try **More Practice** on
 another visit. Both links invoke the disc's local handler, so no HTTP request
 is expected for the click itself.
 
-Both practice links have launched on hardware. **Network Game Test** opens
+Both practice links have launched on hardware. **Victory Lane Test** (or **Network Game Test** without the override) opens
 a local confirmation page. Check for `RAM RAID next call armed for 180 seconds`
 before selecting **Start Network Game** immediately. Use **Cancel test** if
 you change your mind. The hint applies to the next answer attempt, even if it fails. If you see
@@ -233,7 +338,7 @@ fragments per face and 40 SBL fragments. The counts in the journal start
 at one. A repeat means the player requested that fragment again. If the
 first UDP header appears without a sent fragment, check the installed
 assets and nftables rules. The player normally hangs up before gameplay.
-This is a local simulation of the download, with no league or score service.
+Test downloads and score reports are separate from league standings.
 The CD-i 450 downloaded all 93 fragments and launched maze 0100.
 The Practice Arena layout matched the editor and enemies moved normally.
 On that call, `corrected Issue 02 UDP checksum` appeared for both player
@@ -269,14 +374,31 @@ download. Collect the smileys, stop short of the face and fire the gun.
 Allow the animation to finish and follow the report link without choosing
 Quit. Select the upload option to return to the browser.
 
+### Victory Lane power experiment
+
+When Victory Lane is installed, **Victory Lane Test** shows
+`Power test 05 / 0000500`. Use the usual CD-i login. The test changes
+only the launch fields Player (aa001), Owner (aa002), PowerInc (05)
+and InitPower (0000500), plus the dependent check digits. These are
+test IDs. The original faces are reused. The regular network Practice
+Arena keeps its original link.
+
+Record the starting power, first pickup, and total after all 16 smileys.
+Shoot the stationary face and submit the result. If the returned IDs and
+InitPower match, the report displays them below the rating and the
+journal says `RAM RAID power test report fields matched`. The report
+does not contain PowerInc. On December 28 the CD-i 450 started at 0,
+gained 10 per smiley and finished at 160. The Pi matched all three
+returned fields, including the leading zeros in InitPower.
+
 ### RAM RAID Report
 
 After a network game, select **here** on the report screen while the Pi
 is ready to answer another call. A zero result can return directly to
 the homepage. For a recognised `/cgi-bin/gamend.pl` query the Pi displays
 the power rating locally. The journal records the route, query length
-and whether a rating was recognised. No league entry or score is saved.
-On the CD-i 450, a Victory Lane win produced a 36-character report and the browser displayed power rating 169.
+and whether a rating was recognised. Test reports never update standings or save scores.
+On the CD-i 450, a Victory Lane win produced a 36-character report and the browser displayed power rating 160.
 
 ## FrogFind search and reader
 

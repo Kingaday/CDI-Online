@@ -1,6 +1,7 @@
 """One modem call. Run as the owner of the prepared cdi0 TUN device."""
 import fcntl
 import os
+import secrets
 import select
 import struct
 import time
@@ -71,16 +72,22 @@ def expect(port, token, seconds):
 REDIAL = Path('/run/cdi-ramraid/next')
 
 
-def arm_redial():
-    REDIAL.write_text(str(time.monotonic()), encoding='ascii')
+def arm_redial(ticket='test'):
+    # Publish both fields together, even if the modem drops immediately.
+    tmp = REDIAL.with_suffix('.' + secrets.token_hex(6))
+    tmp.write_text(f'{time.monotonic()} {ticket}', encoding='ascii')
+    tmp.replace(REDIAL)
     event('RAM RAID next call armed for 180 seconds')
 
 
 def take_redial():
     try:
-        timestamp = REDIAL.read_text(encoding='ascii')
+        text = REDIAL.read_text(encoding='ascii')
         REDIAL.unlink()
-        return 0 <= time.monotonic() - float(timestamp) < 180
+        timestamp, _, ticket = text.partition(' ')
+        if 0 <= time.monotonic() - float(timestamp) < 180:
+            return ticket or 'test'
+        return False
     except (FileNotFoundError, ValueError):
         return False
 
@@ -99,7 +106,7 @@ def login(port, cfg, game=False):
     # Pipex requires both prompts even on the isolated, trusted modem cable.
     if game:
         event('RAM RAID redial login')
-    response(port, 'login', game)
+    subscriber = response(port, 'login', game)
     response(port, 'Password', game)
     if game or cfg['modem']['protocol_prompt']:
         protocol = response(port, 'Protocol', game).lower()
@@ -110,6 +117,7 @@ def login(port, cfg, game=False):
         event('RAM RAID address sent')
     else:
         port.write(b'\r\n10.77.0.2 MTU is 1006\r\n')
+    return subscriber
 
 
 def udp_sum(ip, udp):
@@ -118,8 +126,10 @@ def udp_sum(ip, udp):
 
 
 class Download:
-    """Track only the known owner name within one game call."""
-    def __init__(self):
+    """Track the owner used on this game call for the Issue 02 checksum fix."""
+    def __init__(self, owners=None):
+        from ramraid import OWNER_NAMES
+        self.owner_names = OWNER_NAMES if owners is None else owners
         self.owner = b''
 
     def trace(self, ip, inbound):
@@ -143,7 +153,7 @@ class Download:
                 status = 'no UDP checksum'
             elif udp_sum(ip, udp) == 0:
                 status = 'UDP checksum OK'
-                if udp[9:12] == b'\x83\x00\x00' and udp[14:] == b'cdoab029':
+                if udp[9:12] == b'\x83\x00\x00' and udp[14:] in self.owner_names:
                     self.owner = udp[14:]
             else:
                 status = 'bad UDP checksum'
@@ -166,8 +176,8 @@ class Download:
         return ip
 
 
-def bridge(port, tun, carrier, game=False):
-    download = Download() if game else None
+def bridge(port, tun, carrier, game=False, owners=None):
+    download = Download(owners) if game else None
 
     def chunks():
         while not carrier or port.cd:
@@ -229,7 +239,7 @@ def wait_for_call(port, m):
     return take_redial()
 
 
-def call(cfg, probe=False):
+def call(cfg, probe=False, on_login=None, on_challenge=None):
     import serial
     m = cfg['modem']
     with serial.Serial(m['device'], m['baud'], timeout=.25, write_timeout=20,
@@ -242,7 +252,8 @@ def call(cfg, probe=False):
         event('Modem ready')
         if probe:
             return
-        game = wait_for_call(port, m)
+        ticket = wait_for_call(port, m)
+        game = bool(ticket)
         try:
             event('Answering, awaiting CONNECT')
             port.write(b'ATA\r')
@@ -251,9 +262,15 @@ def call(cfg, probe=False):
             time.sleep(.8)
             with open('/dev/net/tun', 'r+b', buffering=0) as tun:
                 fcntl.ioctl(tun, 0x400454ca, struct.pack('16sH22x', b'cdi0', 0x1001))
-                login(port, cfg, game)
+                owners = None
+                if game and ticket != 'test':
+                    owners = on_challenge(ticket)
+                subscriber = login(port, cfg, game)
+                if on_login and not game:
+                    on_login(subscriber)
+                del subscriber
                 event('Dial-in prompts complete, switching to SLIP')
-                bridge(port, tun.fileno(), m['carrier'], game)
+                bridge(port, tun.fileno(), m['carrier'], game, owners)
                 event('Modem reports DCD low')
         except Exception as exc:
             event('Call stopped', type(exc).__name__)

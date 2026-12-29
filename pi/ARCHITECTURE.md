@@ -41,7 +41,7 @@ The Mac is the development and administration machine. It can be turned off whil
 1. **Start the service.** Linux's service manager, systemd, reads `cdi.service`. It runs `network up` with root privileges to create the virtual IP interface and install a dedicated nftables table. The `cdi` account owns the interface and has access to the serial port through the `dialout` group.
 2. **Prepare the listeners.** The service runs `/usr/bin/python3 -u /opt/cdi/gateway.py /etc/cdi.toml` as `cdi`. The process starts DNS, POP3, NNTP and HTTP listeners in background threads. It then calls `dial.call()` on the main thread. Setting `mail.smtp_host` enables SMTP when the sender address and provider password pass configuration checks. Invalid SMTP settings stop startup. All services share one process and configuration.
 3. **Present a telephone line.** The inducer supplies the private loop. The Pi initializes the modem using AT commands. In voice mode, `tone.listen()` sends a dial tone and waits for the modem to report the first keypad digit. The Pi returns to data mode, waits eight seconds by default to allow dialing to finish, then sends `ATA` to answer. The configured 115200 baud is the USB serial rate. It does not measure the analog connection speed.
-4. **Complete the login prompts.** The Aberdeen entry `01224418025` selects the Pipex profile on the CD-i. The Pi never has to match all those digits. The player formats subscriber ID `12345` as `cdo12345`. After the modem reports `CONNECT`, the Pi prompts for login, password and, by default, protocol. It discards the login and password, expects SLIP when the protocol prompt is enabled and sends `10.77.0.2 MTU is 1006`. Use a separate test password because this part of the call is clear text.
+4. **Complete the login prompts.** The Aberdeen entry `01224418025` selects the Pipex profile on the CD-i. The Pi never has to match all those digits. The player formats subscriber ID `12345` as `cdo12345`. After the modem reports `CONNECT`, the Pi prompts for login, password and, by default, protocol. It discards the password and hashes the browser login for league profile selection, expects SLIP when the protocol prompt is enabled and sends `10.77.0.2 MTU is 1006`. Use a separate test password because this part of the call is clear text.
 5. **Exchange packets.** SLIP means Serial Line Internet Protocol. The modem carries a stream of bytes. `dial.packets()` separates the stream into IP packets and removes SLIP escapes. `bridge()` checks the IPv4 source and length, then writes packets to `/dev/net/tun` attached to `cdi0`. Linux handles TCP and UDP. In the reverse direction, `frame()` escapes the reply and adds SLIP boundaries for the CD-i.
 6. **Answer legacy services.** Linux rewrites selected destination addresses and ports before passing requests to local listeners. It reverses the translation for replies. The first IP packet logged on the successful call went to the old mail server. The first web page can then come entirely from the Pi, apart from the logo.
 7. **Hang up and reset.** With carrier monitoring enabled, the bridge exits when the modem drops carrier. The Pi lowers DTR, a modem control signal, and closes the port. Systemd runs `network cleanup` and normally restarts the service after five seconds. An explicit service stop keeps it stopped. The new process starts with empty caches.
@@ -76,7 +76,44 @@ Built-in names such as `www.cd-online.co.uk` resolve to the Pi. Other eligible h
 
 ## How the Pi handles links
 
-RAM RAID uses `/maze/homepage.html` or `/ram.htm`. Only the network confirmation page at `/maze/launch.htm` arms the next answer attempt for a space-delimited login and explicit address prompt. A timestamp under `/run/cdi-ramraid` survives the call restart and expires after 180 seconds. After keypad detection, `dial.py` consumes the hint before answering and caps the tone-mode delay at four seconds for that attempt. The UDP handler responds locally to the game's legacy destination. The transit chain still blocks forwarding. Linux handles the IP and UDP checksums and reverse address translation. A missing or mismatched asset disables this optional listener. The serial bridge logs the first request header and traces six-byte face and SBL headers in both directions. It reports incoming UDP checksum status for these transfers. After a valid owner face request, it translates checksums matching the Issue 02 leftover owner bytes to standard UDP before TUN delivery. Linux still validates the packet. The server briefly checks for a queued request from the same peer before resending a repeated fragment. The server logs each fragment sent without logging the subscriber name.
+Each browser call has one league session. The serial login supplies the
+subscriber name. The league retains a SHA-256 digest and never receives
+the password. A game redial skips profile selection. A registration
+form is valid for one browser call. A SQLite transaction creates the
+player and starter maze together. The standings view sums maze values
+and ranks equal totals together. Players and maze ownership live in
+`/var/lib/cdi/ramraid.db`, outside the installed software directory.
+Profiles are for a trusted modem cable. The dial-in name is not verified.
+Practice links and standalone test reports leave the league unchanged.
+
+RAM RAID uses `/maze/homepage.html` or `/ram.htm`. The test page at `/maze/launch.htm` or the league challenge page at `/maze/raid.htm` arms the next answer attempt for a space-delimited login and explicit address prompt. A timestamp under `/run/cdi-ramraid` survives the call restart and expires after 180 seconds. After keypad detection, `dial.py` consumes the hint before answering and caps the tone-mode delay at four seconds for that attempt. The UDP handler responds locally to the game's legacy destination. The transit chain still blocks forwarding. Linux handles the IP and UDP checksums and reverse address translation. Missing core assets disable this optional listener. Invalid extra maps are unavailable individually. The serial bridge logs the first request header and traces six-byte face and SBL headers in both directions. It reports incoming UDP checksum status for these transfers. After a valid owner face request, it translates checksums matching the Issue 02 leftover owner bytes to standard UDP before TUN delivery. Linux still validates the packet. The server briefly checks for a queued request from the same peer before resending a repeated fragment. The server logs each fragment sent without logging the subscriber name.
+
+Schema version 3 retains challenge history and archives version 2 attempts as unranked. The profile link
+identifies the holding, owner and current browser session. The Pi checks
+the selection, builds the 48-character launch argument and records a
+one-time ticket alongside the selected maze, owner and power values.
+The redial marker carries that ticket across the service restart.
+After carrier and before game login, the Pi verifies the holding again
+and selects only that layout, both profile faces and unmodified SBL 001.
+The serial checksum correction uses the selected owner. IDs 0101–0106
+select layouts 000–005. Starting a challenge records the connection only.
+
+The report omits the maze ID. The Pi assigns a distinct DD/MM/HH label
+per player, owner and initial power combination, reserving 030205 for
+legacy links. After the web handler checks report format and check digits,
+the league matches the subscriber and echoed fields against a started
+challenge. Only the latest selection is eligible. A SQLite write transaction
+checks ownership, layout, value and intervening transfers, then records
+the score and moves the holding if the rating reaches max(100, maze value).
+Standings sum current holdings. Repeat reports return the recorded result.
+The Victory Lane rehearsal at `/maze/preview.htm` uses slot 0100 and a
+savepoint to calculate projected standings and undo the transfer before
+saving the attempt with zero awarded. The Pi trusts the local game client.
+
+Schema version 4 adds an active flag to holdings. The optional ranked
+Victory Lane holding uses layout -1 and slot 0100. Disabling it retires
+the holding from standings, profiles and pending challenges. Historical
+reports retain their original holding IDs and attempt codes.
 
 The homepage at `/` or `/frog.htm` contains the FrogFind logo, search form and credits. The Pi fetches and caches a valid `/frog.gif` for the call. The Usenet picker has a separate address, `http://10.77.0.1/news.htm`.
 
@@ -107,6 +144,7 @@ The gateway source is under `pi/` in the repository. The ZIP contains the conten
 | `mail.py` | `/opt/cdi/mail.py` | POP3 prompts, provider login over TLS, listing, previews, retrieval and MIME conversion. Forwards DELE to the provider, cancels with RSET and commits pending deletions on QUIT. Also handles outbound SMTP, sender replacement and TLS login. |
 | `news.py` | `/opt/cdi/news.py` | Group picker, NNTP reader, optional public posting and read-only upstream check. |
 | `gateway.py` | `/opt/cdi/gateway.py` | Configuration, DNS, listener startup and modem handoff. |
+| `league.py` | `/opt/cdi/league.py` | SQLite registration, computer players, holdings, ranking and local league pages. |
 | `ramraid.py` | `/opt/cdi/ramraid.py` | Verify private files under `ramraid-data/`, encode the map and answer fragment requests. |
 | `web.py` | `/opt/cdi/web.py` | HTTP, FrogFind, direct sites and upstream checks. |
 | `dial.py` | `/opt/cdi/dial.py` | Serial modem control, login prompts, SLIP framing, TUN exchange and timestamped events. |

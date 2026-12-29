@@ -59,12 +59,12 @@ class TestGateway(unittest.TestCase):
         dial.login(port,self.cfg)
         self.assertIn(b'10.77.0.2 MTU is',port.write.call_args.args[0])
 
-    def test_arbitrary_dial_in_values_are_discarded(self):
+    def test_login_returns_only_subscriber_and_logs_neither_value(self):
         for uid, pw in [(b'cdo98765', b'other-pass'), (b'unfamiliar', b'123! ')]:
             with self.subTest(uid=uid), patch('sys.stdout', new_callable=io.StringIO) as log:
                 port = Mock()
                 port.read.side_effect = io.BytesIO(uid+b'\r'+pw+b'\rslip\r').read
-                dial.login(port, self.cfg)
+                self.assertEqual(dial.login(port, self.cfg), uid)
                 self.assertEqual([x.args[0] for x in port.write.call_args_list],
                                  [b'\r\nlogin:', b'\r\nPassword:', b'\r\nProtocol:',
                                   b'\r\n10.77.0.2 MTU is 1006\r\n'])
@@ -174,6 +174,22 @@ class TestGateway(unittest.TestCase):
             self.assertEqual(download.trace(expected, True), expected)
             damaged = wire[:-1] + b'x'
             self.assertEqual(download.trace(damaged, True), damaged)
+
+        test = dial.Download()
+        test.trace(packet('920c', '348300000001', b'cdoaa002'), True)
+        for req, legacy, standard in [('358300000000', 'ac33', '0d64'),
+                                      ('378200010000', 'aa33', '0b64')]:
+            wire = packet(legacy, req, b'test')
+            self.assertEqual(test.trace(wire, True), packet(standard, req, b'test'))
+            self.assertEqual(download.trace(wire, True), wire)
+
+        league_call = dial.Download({b'cdozz001'})
+        league_call.trace(packet('78f4', '348300000001', b'cdozz001'), True)
+        for req, legacy, standard in [('358300000000', '9333', '0d64'),
+                                      ('378200010000', '9133', '0b64')]:
+            wire = packet(legacy, req, b'test')
+            self.assertEqual(league_call.trace(wire, True), packet(standard, req, b'test'))
+            self.assertEqual(test.trace(wire, True), wire)
 
     def test_slip(self):
         data = bytes(range(256))*3

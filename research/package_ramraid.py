@@ -16,7 +16,7 @@ PI = BASE / 'pi'
 
 def extract(target):
     game = folder(root['game'])
-    for subdir, names in [('rtfs', ['level000.map']),
+    for subdir, names in [('rtfs', [f'level{i:03}.map' for i in range(6)]),
                           ('assets', ['chris.fce', 'paulc.fce', 'level02.cai'])]:
         entries = folder(game[subdir])
         for name in names:

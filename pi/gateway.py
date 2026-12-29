@@ -10,6 +10,7 @@ import threading
 import tomllib
 
 import dial
+import league
 import mail
 import news
 import ramraid
@@ -156,19 +157,33 @@ def main():
                 parser.error('Check mail.smtp_host, mail.user (full email address) and mail.password')
             listeners.append((TCP, 8025, mail.SMTP))
         names = Addresses(cfg)
+        maps = ramraid.layouts() if assets else {}
+        victory = assets is not None and (ramraid.ASSETS / 'victory.map').exists()
+        session = league.Session(layouts=maps, victory=victory)
+        game_server = None
+        if maps:
+            dial.event('RAM RAID league layouts ready', len(maps))
         for cls, port, handler in listeners:
             srv = stack.enter_context(cls((PI, port), handler))
             srv.news = news_settings
             srv.cfg, srv.names = cfg, names
             if handler is ramraid.Game:
+                game_server = srv
                 srv.assets = assets
                 dial.event('RAM RAID map 0100 ready', len(assets['map 0100']) // ramraid.BLOCK, 'fragments')
             if handler is web.Web:
+                srv.league = session
                 srv.game_ready = assets is not None
-                srv.victory = srv.game_ready and (ramraid.ASSETS / 'victory.map').exists()
+                srv.victory = victory
                 srv.frog = web.FrogStore(names.reader_site)
             threading.Thread(target=srv.serve_forever,daemon=True).start()
-        dial.call(cfg)
+
+        def select_challenge(ticket):
+            if game_server is None:
+                raise ValueError('RAM RAID server unavailable')
+            return session.start(ticket, game_server)
+
+        dial.call(cfg, on_login=session.identify, on_challenge=select_challenge)
 
 
 if __name__ == '__main__':

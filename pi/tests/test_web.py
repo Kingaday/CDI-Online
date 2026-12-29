@@ -1,10 +1,14 @@
 import io
 import re
 import socket
+import tempfile
+from pathlib import Path
+import league
 import tomllib
 import unittest
 from unittest.mock import Mock, patch
 
+import dial
 import gateway
 import news
 import web
@@ -194,6 +198,12 @@ class FrogFindTest(unittest.TestCase):
         from types import SimpleNamespace
         srv = SimpleNamespace(game_ready=game_ready,server_address=(gateway.PI, 8080), cfg={'sites':{}},names=self.names,news=self.news,frog=self.store)
         srv.victory = victory
+        if not hasattr(self, 'session'):
+            tmp = tempfile.TemporaryDirectory()
+            self.addCleanup(tmp.cleanup)
+            self.session = league.Session(Path(tmp.name)/'test.db')
+            self.session.identify(b'cdo12345')
+        srv.league = self.session
         client = Mock()
         client.makefile.return_value = io.BytesIO(b'GET '+path+b' HTTP/1.0\r\n\r\n')
         client.getsockopt.return_value = b'\0'*4+socket.inet_aton(address)+b'\0'*8
@@ -230,6 +240,53 @@ class FrogFindTest(unittest.TestCase):
                 self.assertIn(b'http://10.77.0.1/ram.htm', error)
             upstream.assert_not_called()
 
+    def test_league_registration_and_unranked_win(self):
+        def get(path):
+            return self.homepage_request(web.OLD, path, True, True)
+        with patch('web.fetch') as external, patch('dial.arm_redial') as arm, \
+                patch('sys.stdout', new_callable=io.StringIO) as log:
+            home = get(b'/maze/homepage.html')
+            self.assertIn(b'Victory Lane Test', home)
+            self.assertIn(b'Register now', home)
+            form = get(b'/maze/register.htm')
+            action = re.search(rb'action="http://10.77.0.1(/maze/join/[^"]+)"', form)[1]
+            response = get(action+b'?name=Kingaday&face=Chris')
+            self.assertIn(b'Raider ra001', response)
+            self.assertIn(b'Rank 6 / Power 100', get(b'/ram.htm'))
+            self.assertIn(b'MAINFRAME', get(b'/maze/table.htm'))
+            self.assertIn(b'Silicon Valley', get(b'/maze/raider.htm?id=ra001'))
+            arm.assert_not_called()
+            self.assertIn(b'Power test', get(b'/maze/launch.htm'))
+            arm.assert_called_once()
+            self.session = league.Session(self.session.path)
+            self.session.identify(b'cdo12345')
+            self.assertIn(b'Power rating 160', get(b'/cgi-bin/gamend.pl?03020548aa001270aa002310916000005000'))
+            self.assertIn(b'Rank 6 / Power 100', get(b'/ram.htm'))
+            self.assertNotIn('Kingaday', log.getvalue())
+            self.assertNotIn(self.session.token, log.getvalue())
+            self.assertNotIn(action.decode(), log.getvalue())
+            external.assert_not_called()
+
+    def test_opponent_selection_and_cancel(self):
+        def get(path):
+            return self.homepage_request(web.OLD, path, True, True)
+        with tempfile.TemporaryDirectory() as tmp, patch.object(dial, 'REDIAL', Path(tmp)/'next'), \
+                patch('web.fetch') as external:
+            self.session = league.Session(Path(tmp)/'league.db', {1: b'map'})
+            self.session.identify(b'first')
+            get(b'/maze/join/'+self.session.token.encode()+b'.htm?name=Player')
+            table = get(b'/maze/table.htm')
+            profile = re.search(rb'href="http://10.77.0.1(/maze/raider.htm[^"]+)">MAINFRAME',table)[1]
+            link = re.search(rb'href="http://10.77.0.1(/maze/raid.htm[^"]+)">Digital Fortress',get(profile))[1]
+            self.assertFalse(dial.REDIAL.exists())
+            body = get(link)
+            self.assertIn(b'Owner MAINFRAME', body)
+            self.assertIn(b'file:/cgi-bin/script1?010102', body)
+            self.assertTrue(dial.REDIAL.exists())
+            self.assertIn(b'Victory Lane Test', get(b'/maze/cancel.htm'))
+            self.assertFalse(dial.REDIAL.exists())
+            external.assert_not_called()
+
     def test_ramraid_report(self):
         query = b'03020548aa029274ab029316912312345675'
         path = b'/cgi-bin/gamend.pl?'
@@ -244,6 +301,14 @@ class FrogFindTest(unittest.TestCase):
             self.assertNotIn(query.decode(), log.getvalue())
             upstream.assert_not_called()
 
+    def test_power_experiment_report(self):
+        for query, rating in [(b'03020548aa001270aa002310916000005000', b'160'),
+                              (b'03020548aa001270aa002310908000005001', b'080')]:
+            reply = self.homepage_request(web.OLD, b'/cgi-bin/gamend.pl?' + query)
+            self.assertIn(b'Power rating ' + rating, reply)
+            self.assertIn(b'Player aa001 / Owner aa002', reply)
+            self.assertIn(b'InitPower 0000500', reply)
+
     def test_ramraid_redial_page(self):
         with patch('dial.arm_redial') as arm, patch('dial.take_redial') as cancel:
             self.homepage_request(web.OLD, b'/ram.htm')
@@ -255,9 +320,11 @@ class FrogFindTest(unittest.TestCase):
             self.assertIn(b'Maze 0100 - Practice Arena',ready)
             victory = self.homepage_request(gateway.PI, b'/maze/launch.htm', True, True)
             self.assertIn(b'Maze 0100 - Victory Lane', victory)
-            self.assertIn(b'file:/cgi-bin/script1?01010003', victory)
+            self.assertIn(b'file:/cgi-bin/script1?0101000303502050aa001670aa0022280010530300005007', victory)
+            self.assertIn(b'Power test 05 / 0000500', victory)
+            self.assertNotIn(b'aa001', ready)
             self.assertIn(b'file:/cgi-bin/script1?0101000303502050aa029676ab0292240012030012345670', launch)
-            self.assertIn(web.RAMRAID_HOME, self.homepage_request(gateway.PI, b'/maze/cancel.htm'))
+            self.assertIn(b'Register now', self.homepage_request(gateway.PI, b'/maze/cancel.htm'))
             cancel.assert_called_once_with()
 
     def test_ramraid_path_on_external_site(self):

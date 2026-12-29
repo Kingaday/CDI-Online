@@ -133,11 +133,124 @@ Disc analysis and hardware tests confirmed both practice launches, a network red
 3. `game/programs/cdi_game` has its own modem and SLIP routines. In the network path it connects (`0x8cc`), fetches a map (`0x902`), faces (`0x97a`) and optional SBL data (`0x9b6`). SBL routines include navigation and firing, suggesting computer-controlled behaviour. **It disconnects at `0xa26` before calling the main game loop at `0xbaa`.** The disconnect path includes a modem hang-up.
 4. The launcher handles the return value around `0xeee–0x10de`. Practice returns to `file:///game.htm`. Network outcomes include `/maze/neterr.html` on error, `/maze/homepage.html` for zero and `/cgi-bin/gamend.pl?` plus encoded result data for a score. Browser text near `0x3a443` prompts the player to go online and report power. The separate `RESULT.HTM` links to `/cgi-bin/maze/endgame.pl`. The report screen alone does not establish which path was requested.
 
-The Issue 02 launcher builds a 36-character query at `0xf22–0x10da`.
-The decimal return value occupies offsets 25–27 (zero-based). The routine
-at `0x11c0` XORs the first 7, 15, 23 and 31 bytes respectively and reduces
-each result modulo ten. The digits appear at offsets 7, 15, 23 and 35.
-The Pi accepted a 36-character report from the CD-i 450 after a Victory Lane win. The browser displayed power rating 169.
+### Issue 02 launch argument and power
+
+The network link in `cdi_app` and the Pi confirmation page passes this
+48-character argument to `file:/cgi-bin/script1?`. Spaces here separate
+eight-character blocks. Offsets are zero-based and inclusive.
+
+```text
+01010003 03502050 aa029676 ab029224 00120300 12345670
+```
+
+| Offsets | Example | Observed use |
+| --- | --- | --- |
+| 0–1 | `01` | Version checked against the string at `0x44bc` |
+| 2–5 | `0100` | Decimal maze number. Values from 100 select network play |
+| 6–7 | `03` | DD copied to report |
+| 8–10 | `035` | Last IPv4 octet, decimal 35 |
+| 11–12, 13–14 | `02`, `05` | MM and HH copied to report |
+| 15 | `0` | Check digit 1 |
+| 16–20 | `aa029` | Player ID |
+| 21–22 | `67` | Unknown, included in checks only in the paths inspected |
+| 23 | `6` | Check digit 2 |
+| 24–28 | `ab029` | Owner ID |
+| 29–30 | `22` | Unknown, included in checks only in the paths inspected |
+| 31 | `4` | Check digit 3 |
+| 32–34 | `001` | SBL resource ID |
+| 35–36 | `20` | PowerInc parsed into ParmPower |
+| 37 | `3` | LOD mask, tested against object flags |
+| 38 | `0` | Index into 32-byte parameter rows in miscdata.rtf |
+| 39 | `0` | Check digit 4 |
+| 40–46 | `1234567` | InitPower echoed in the report |
+| 47 | `0` | Check digit 5 |
+
+The engine parser at `0x5aba–0x5c78` and launcher at `0xa86–0xb80`
+read different parts of the argument. For network play, `0x5d86–0x5f12`
+checks five prefix digits using the ASCII XOR remainder modulo ten
+(`0x168ea`). Each prefix ends just before its check digit and includes
+earlier checks. Local play skips these comparisons. This explains why
+the disc's More Practice link works with the Practice Arena check digits.
+
+**In-game power starts at zero.** At `0x1db6` the engine clears Power
+(A6 − 0x7eca) and at `0x1dba` sets PowerUp (A6 − 0x7ecc) to 10.
+At `0x42210` each positive pickup adds PowerUp. At `0x42222` a negative
+pickup subtracts it with a floor of zero. The 100 threshold at `0x2582`
+is a door condition. A win returns the current power at `0x1054`.
+Victory Lane's 16 positive pickups and no negatives predict 160,
+matching the corrected hardware observation.
+
+**Two similarly named launch fields have separate roles.** The game
+parses PowerInc as decimal 20 at `0x5c06–0x5c28` and stores it at
+A6 − 0x7e92. No direct read of this variable was found in the pickup
+or win paths. InitPower is copied as seven characters by the launcher
+and appended unchanged at `0x1098`. Neither is used to initialize the
+in-maze counter in the inspected code. The original league's treatment
+of these values remains unknown. The local league tracks the reported run power separately from the sum of owned maze values.
+
+### Victory Lane power experiment
+
+The test link uses `0101000303502050aa001670aa0022280010530300005007`.
+The original maze 0100, difficulty, stationary face and pickup layout
+stay fixed. The new owner name `cdoaa002` leaves `a0` in the transmit
+buffer after a four-byte player name. The Pi now recognises both owner
+names for the checksum correction. For a score of 160 the inferred query
+is `03020548aa001270aa002310916000005000`. The journal omits the raw query.
+
+On December 28 the CD-i 450 started at 0, gained 10 per smiley and
+finished at 160. Changing PowerInc from 20 to 05 and InitPower from
+1234567 to 0000500 left all three observations unchanged. At 08:41:47
+the Pi accepted a 36-character gamend.pl report, matched player aa001,
+owner aa002 and InitPower 0000500, and returned HTTP 200. The player
+confirmed those fields on screen. This verifies that the launch values
+survive the redial. The IDs are supplied by the link and do not establish
+the caller's identity. The original league scoring rules remain unknown.
+
+### Local league experiment
+
+The CD-i 450 successfully selected MAINFRAME and launched Digital Fortress
+after redial. That run ended without a win. The local rule awards the maze
+when a submitted rating reaches its value (minimum 100). The maze keeps
+its value on transfer. This is a reconstruction choice. The Victory Lane
+rehearsal tests report matching on hardware without changing standings.
+
+### What the 36-character result contains
+
+The CD-i 450 submitted a 36-character query to `/cgi-bin/gamend.pl` and
+the browser displayed 160. The journal omits the raw query. Reconstructing
+it from the Issue 02 network example in `cdi_app` and the displayed power
+gives `03020548aa029274ab029316916012345678`. The Pi parser accepts this
+reconstruction. All positions below are zero-based and inclusive.
+
+| Report | Example | Meaning | Source in 48-character launch argument |
+| --- | --- | --- | --- |
+| 0–1 | `03` | DD | 6–7 |
+| 2–3 | `02` | MM | 11–12 |
+| 4–5 | `05` | HH | 13–14 |
+| 6 | `4` | Literal | Launcher |
+| 7 | `8` | Check digit | First 7 characters |
+| 8–12 | `aa029` | Player | 16–20 |
+| 13–14 | `27` | Literal | Launcher |
+| 15 | `4` | Check digit | First 15 characters |
+| 16–20 | `ab029` | Owner | 24–28 |
+| 21–22 | `31` | Literal | Launcher |
+| 23 | `6` | Check digit | First 23 characters |
+| 24 | `9` | Literal | Launcher |
+| 25–27 | `160` | Game return value in decimal | Gameplay |
+| 28–34 | `1234567` | InitPower | 40–46 |
+| 35 | `8` | Check digit | First 31 characters |
+
+In `cdi_maze`, see the copies at `0xa86–0xb80`, the diagnostic labels
+at `0xb84–0xc32` and the builder at `0xf22–0x10da`. The literals are at
+`0x454–0x45e`. The routine at `0x11c0` XORs the ASCII bytes of each prefix
+and reduces the result modulo ten. The last check excludes offsets 31–34.
+
+The launcher copies DD/MM/HH from the link. These fields cannot establish
+the actual finish time. The seven InitPower characters are copied as a
+string. The example alone does not establish how the league used them.
+The Pi records the player, owner and specific holding at launch and
+uses the six echoed DD/MM/HH digits to distinguish successive attempts. The report omits the map ID at launch offsets 2–5, and both
+Practice Arena and Victory Lane have used the same online slot and link.
 
 `HINTS.HTM` describes attacking higher-ranked subscribers' mazes, fighting RAM's troops, collecting power and finding the owner's token. Combined with the hang-up, this suggests a league where the owner can be offline. The original opponent selection screen and ranking rules remain unknown.
 
@@ -283,8 +396,8 @@ On December 27 the 450 loaded all seven map fragments and the Pi sent
 SBL fragment 40 at 12:11:15. The player confirmed the face stayed still
 and shooting it ended the game. Selecting upload returned to the browser.
 Following the report link at 12:14:23 produced `RAM RAID report /cgi-bin/gamend.pl query length 36 rating found` and HTTP 200.
-The player saw 169 on the report page. The journal omits the rating
-and raw query, and the gateway does not store a league entry.
+The player saw 160 on the report page. The journal omits the rating
+and raw query. This standalone test did not create a league entry.
 
 ### Reproduce from the raw ISO
 

@@ -273,7 +273,11 @@ If controls are missing, rerun extraction and upgrade with `effects.json` and `t
 
 Try **Victory Lane** with its stationary face. Walk straight through the 16 yellow smileys until power reads 160. Stop near X = 40 and hold **Space** on the face. Expect ten gun hits, 40 rounds left and **Target reached**. Avoid firing down the lane before collecting the smileys. Existing mazes use their saved target and face setting. Drafts use 100 power and a moving face when a route is available. You can also explore a draft without a face.
 
-Use this preview to check corridors, keys, sight lines and patrols. It shows all placements. Unrecognised wall materials use schematic artwork. Sprite angles, animation speeds and lighting are approximate. Enemy health and damage use the league launch parameters. The preview approximates weapon timing, visibility, enemy reactions and switches (especially purple switches). Girl and Crash have ranged attacks. Other enemy attacks are simplified. Confirm final gameplay on the CD-i.
+**Enemy behaviour** — Both graphic modes use the enemy decision routines from your extracted `level02.cai`. The route overlay shows planned turns. During play, an enemy can interrupt its patrol to attack. Try a Drone patrol behind a wall, then step into view. For a ranged test, place Girl facing you down a corridor and compare with a wall across it. Press **M** to inspect positions and **R** to restart. Victory Lane has no enemies to test.
+
+Run the extraction script again before upgrading from an earlier preview to get the extra attack and death frames. The original graphics mode uses the animation selected by each enemy. The schematic view uses symbols.
+
+The preview shows all placements and uses league health and damage values. Timing, movement, line of sight, knockback, projectile collisions, sprite angles, lighting and switches (especially purple switches) remain approximate. Unrecognised wall materials use schematic artwork. Confirm final gameplay on the CD-i.
 
 #### Face and enemy patrols
 

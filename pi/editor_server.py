@@ -111,6 +111,8 @@ class Library:
         self.database = database
         originals = [(source/f'level{i:03}.map').read_bytes() for i in range(10)]
         self.originals = maps.payload_for(originals)
+        cai = ramraid.verified(source/'level02.cai', ramraid.DIGESTS['level02.cai'])
+        self.originals['cai'] = base64.b64encode(cai).decode('ascii')
         self.originals['audio'] = dict(effects=(source/'effects.json').is_file(),
                                        tracks=[i for i in (1, 2, 3, 4, 0, 5, 6)
                                                if (source/f'track{i}.mp3').is_file()])

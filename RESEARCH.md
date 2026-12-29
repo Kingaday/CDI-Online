@@ -440,7 +440,7 @@ the following calls through slot `0x20` after forward movement.
 Bug, Boy and Girl check sprite byte `0x69` before advancing. The loader
 copies bit 3 from the placement mask. An explicit patrol clears this bit
 while retaining difficulty flags. No equivalent grid patrol was found for
-Mine or Virus. The preview traces unconditional turns. Other AI states can
+Mine or Virus. The editor overlay traces unconditional turns. Other AI states can
 interrupt movement or read flagged turns, including masks `0x10` for Surfer
 and `0x40` or `0x50` for Drone. Offline tests covered the six supported patrol types. A Digital Fortress
 test changed the Drone at (39,30) and kept the other traced routes unchanged.
@@ -611,13 +611,26 @@ The league keeps launch character 38 at 0. The game selects a 32-byte row at `mi
 
 The AI callback table starts at `cdi_game 0x1c84`. Slot 0x14 applies player damage using the parameter index passed to `0x4147e`. Slot 0x38 applies area damage at `0x41974` using an axis-aligned range and sector visibility. One tile spans 64 units. The grenade states at `level02.cai 0xb7e–0xd9e` use a 25-tick fuse, damage index 27 (80), sprite range 512 and player range 256. Missile states at `0xda2–0xf2f` check for walls and nearby sprites, then switch to 0x404. The explosion at `0x20e` uses damage index 26 (40), sprite range 96 and player range 256. Mines use 0x405 with index 4 (20) and sprite range 96. Movement at `cdi_game 0x41604` tests successive substeps and reflects direction on blocked axes. The medikit routine at `0x42198` adds 30 and caps health at 100. A skull at insufficient power takes damage index 2 (10) at `0x42242`.
 
-Browser choices include 12 simulation ticks per second, a simplified centre ray, straight visibility checks in place of sector tests, and an estimated interval between contact attacks. Girl and Crash use class 4 projectile subtypes 3 and 7 (launch sites `level02.cai 0x3128` and `0x23c2`). The preview estimates their aiming, range and firing cadence. Full AI state transitions, knockback, difficulty-based placement filtering and CD-i frame timing are unverified. A hardware comparison should count individual gun hits from a fresh Victory Lane run and compare the ammo display after the face disappears.
+**Browser enemy decisions.** The editor verifies the SHA-256 digest of the local Issue 02 `level02.cai` before embedding it in the authenticated page. The preview interprets the 68000 subset used by the eight class 1 enemy types, their intermediate forms and class 3 death states. Dispatch starts at `0x3a`. The browser handles the sprite list, delay byte at `0x0b` and previous health update at `0x0a` in the instruction stream. Each sprite gets 128 bytes and a budget of 512 instructions per tick. The face, player weapons, projectile flight and pickup collection still use the separate preview model.
+
+| Sprite offset | Observed use |
+|---|---|
+| `0x00–07` | Class, subtype, position in 64ths of a tile and grid direction |
+| `0x0c` | One-based animation cycle |
+| `0x69–6d` | Placement flag, health, state, sequence step and previous health |
+| `0x70`, `0x78` | Heading and bearing to player, 1920 units per turn |
+
+The host table initialised at `cdi_game 0x1c84` links the module to the engine. Slot `0x04` checks the sector pair at `0x412be`. Slot `0x50` compares the target bearing with the facing direction at `0x41e1c` before a sight test. Slots `0x1c` and `0x20` move and read masked turns from the compiled NavGrid. Slot `0x40` creates four Virus children at `0x41b9c`. Slot `0x70` changes the sprite type at `0x4225c`. In isolated tests, Girl became a smiley and Boy dropped gun ammunition.
+
+Girl and Crash launch types `0x403` and `0x407` via slot `0x60` at `level02.cai 0x3128` and `0x23c2`. At `0x2430` Crash also checks sight and can request knockback and damage index 21 (40 points). Slot `0x10` selects a push direction at `cdi_game 0x41416`. The movement loop at `0x275a` consumes the counter.
+
+Browser assumptions include 12 ticks per second, clock parity for slot `0x18`, simplified rays, vector rounding, collisions, knockback and shared counters. Difficulty filtering and exact CD-i timing remain unverified. For comparison, use the same facing, route and distance on hardware and in the editor. Compare first contact, wind-up and recovery before testing multiple enemies.
 
 **Browser graphics.** The Issue 02 files `game/rtfs/level02.tex` and `level02.spr` both contain `TEX` and `SPR` records. The leading `PLT` and `PLS` palettes each contain 128 RGB triples. The preview mirrors 32 bright wall columns, each with 64 samples between guard bytes. It looks up the material using the wall edge's slot at offset `0x2000`. The two banks yield 29 material IDs. The editor uses a schematic fallback for missing materials, including 66.
 
 Four remaining pickup records are in `game/rtfs/level02.aud`. At decimal offsets 36366, 37364, 38362 and 39360, the class 2 subtypes 7, 3, 1 and 2 correspond to gun ammo (2007), missiles (2046), grenades (2048) and the medikit (2012). Each record contains one 16 × 32 frame. The extractor reads only these four sprite records from the verified bank for the preview.
 
-Sprite class and subtype come from the allocation branches above. The decoder reads six-byte frame headers with height and width shift, followed by column-major indices. The preview uses up to eight cycles with five viewing angles, treating 0 and 255 as transparent. It draws the owner's 32 × 32 face with the sprite palette. The cycle timing, mirroring and lighting are approximations. The extracted `graphics.json` stays in the ignored private asset directory.
+Sprite class and subtype come from the allocation branches above. The decoder reads six-byte frame headers with height and width shift, followed by column-major indices. The preview uses up to sixteen cycles with five viewing angles, treating 0 and 255 as transparent. It draws the owner's 32 × 32 face with the sprite palette. Enemy cycles come from the AI state. Other cycle timing, mirroring and lighting are approximations. The extracted `graphics.json` stays in the ignored private asset directory.
 
 The editor playtest is a local simulation. It reads compiled geometry and patrols, but its rendering, timing, attack patterns and switch interactions are approximations. Run `python3 -m unittest research.test_webplay` with the Issue 02 ISO and Node.js 18+ to check the model against Victory Lane and a keyed passage. These tests are separate from hardware observations.
 

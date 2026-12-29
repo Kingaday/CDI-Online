@@ -14,6 +14,12 @@ from .ramraid import folder, read, root
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def play_model():
+    cai = read(*folder(folder(root['game'])['assets'])['level02.cai'])
+    return ("data.cai='" + base64.b64encode(cai).decode() + "';\n" +
+            (ROOT / 'pi/editor/play_ai.js').read_text() + (ROOT / 'pi/editor/play.js').read_text())
+
+
 class PlayTests(unittest.TestCase):
     def test_disc_audio(self):
         rtfs = folder(folder(root['game'])['rtfs'])
@@ -83,6 +89,15 @@ for(const id of [...Object.keys(data.groups['Enemies and hazards']),2013,2023,5,
   if([2007,2046,2048,2012].includes(id))assert.deepEqual([tile.width,tile.height],[16,32]);
   for(const [w,h,b] of Object.values(bank.sprites[id]))assert.equal(atob(b).length,w*h);
 }
+const crash={...token,id:16,ai:new Uint8Array(128),words:new DataView(new ArrayBuffer(128))};
+crash.words.setUint16(0,0x104);
+crash.ai[12]=1;
+const walk=art.sprite(state,crash);
+crash.ai[12]=16;
+assert.notEqual(art.sprite(state,crash),walk);
+crash.words.setUint16(0,0x303);
+crash.ai[12]=1;
+assert.notEqual(art.sprite(state,crash),walk);
 state.time=1;
 assert.notEqual(art.sprite(state,{...token,id:2013}),art.sprite({...state,time:0},{...token,id:2013}));
 """)
@@ -91,15 +106,16 @@ assert.notEqual(art.sprite(state,{...token,id:2013}),art.sprite({...state,time:0
         # Compare the preview against the parameter row selected by league launches.
         rtfs = folder(folder(root['game'])['rtfs'])
         row = read(*rtfs['miscdata.rtf'])[0xd400:0xd420]
-        model = (ROOT / 'pi/editor/play.js').read_text()
+        model = play_model()
         run_js(model + 'const row=' + json.dumps(list(row)) + ';' + """
 const assert=require('node:assert/strict');
 const slots={3001:3,3006:7,9:5,16:20,3004:9,3002:11,58:14,3005:17,8:23,2013:0,2023:1};
-for(const [id,index] of Object.entries(slots))assert.equal(combatStats[id][0],row[index]);
+assert.deepEqual(healthIndex,slots);
+assert.deepEqual(leagueStats,row.slice(0,28));
 function arena(objects=[],wall=0){
   const level=blank();
   if(wall)edit(level,'wall',[wall,1],[wall,63]);
-  for(const [id,x,y=3] of objects)edit(level,'o'+id,null,[x,y],1);
+  for(const [id,x,y=3,dir=1] of objects)edit(level,'o'+id,null,[x,y],dir);
   return new MazeRun(level,exportMap(level).bytes,{});
 }
 function wait(g,frames,key){
@@ -137,19 +153,66 @@ const bounce=arena([],7);
 bounce.weapon=2;bounce.ammo[1]=1;bounce.fire();wait(bounce,23);
 assert.ok(bounce.projectiles[0].dx<0);
 wait(bounce,110);assert.equal(bounce.health,100-row[27]);
-const mine=arena([[3001,5]]);wait(mine,1);
+const mine=arena([[3001,5]]);wait(mine,5);assert.equal(mine.health,100);wait(mine,5);
 assert.equal(mine.health,100-row[4]);assert.ok(mine.sprites[0].gone);
 const heal=arena([[2012,4]]);heal.health=55;wait(heal,1);assert.equal(heal.health,85);
 const skull=arena([[2023,4]]);wait(skull,1);assert.equal(skull.health,100-row[2]);
-for(const [enemy,index] of [[16,25],[3002,12]]){
-  const g=arena([[enemy,10]]);
-  wait(g,enemy===16?260:160);assert.equal(g.health,100-row[index]);
-  const protectedRun=arena([[enemy,10]],7);wait(protectedRun,300);assert.equal(protectedRun.health,100);
+for(const [enemy,x,index] of [[16,18,21],[3002,10,12]]){
+  const g=arena([[enemy,x,3,5]]);
+  wait(g,50);assert.equal(g.projectiles.length,0);
+  let fired=false;
+  for(let i=0;i<600&&g.health===100;i++){
+    wait(g,1);if(g.projectiles.length)fired=true;
+  }
+  assert.ok(fired);assert.equal(g.health,100-row[index]);
+  if(enemy===16){wait(g,10);assert.ok(g.x<3);}
+  const protectedRun=arena([[enemy,x,3,5]],7);wait(protectedRun,700);
+  assert.equal(protectedRun.health,100);
 }
 """)
 
+    def test_enemy_states(self):
+        run_js(play_model() + """
+const assert=require('node:assert/strict');
+function encounter(id){
+  const level=blank();
+  edit(level,'o'+id,null,[12,3],1);
+  return new MazeRun(level,exportMap(level).bytes,{});
+}
+const virus=encounter(3004);
+for(let i=0;i<110&&virus.sprites.length===1;i++)virus.tick(1/12,new Set());
+assert.equal(virus.sprites.length,5);
+assert.equal(new Set(virus.sprites.map(o=>o.ai)).size,5);
+for(const [id,reward] of [[3002,2013],[58,2007]]){
+  const g=encounter(id),o=g.sprites[0];
+  g.tick(1/12,new Set());
+  g.hit(o,o.hp);
+  for(let i=0;i<200;i++)g.tick(1/12,new Set());
+  assert.equal(o.id,reward);assert.equal(o.hostile,false);
+}
+const seen=new Set();
+for(const level of data.levels){
+  const p=clone({format:'ramraid-1',name:'test',...level});
+  const g=new MazeRun(p,exportMap(p).bytes,{});
+  for(let i=0;i<600;i++){
+    const live=g.sprites.filter(o=>o.ai&&!o.gone);
+    if(!live.length)break;
+    const target=live[Math.floor(i/40)%live.length];
+    if(i%40===0){g.x=target.x+2;g.y=target.y;g.angle=i*.02;}
+    g.health=100;g.outcome='';
+    if(i%30===0)g.hit(target,i>280?255:10);
+    g.tick(1/12,new Set());
+    for(const o of live){
+      seen.add(String(o.id));
+      assert.ok(g.free(o.x,o.y));
+    }
+  }
+}
+for(const id of Object.keys(enemyTypes))assert.ok(seen.has(id));
+""")
+
     def test_playtest(self):
-        model = (ROOT / 'pi/editor/play.js').read_text()
+        model = play_model()
         lane = (ROOT / 'research/victory.js').read_text().split('console.log')[0]
         run_js(model + lane + """
 const assert=require('node:assert/strict');
@@ -195,11 +258,15 @@ edit(p,'wall',[1,22],[63,22]);
 edit(p,'d26',null,[14.5,22]);
 linkPassage(p,0,[25,22],[27,22]);
 edit(p,'o3006',null,[14,24],1);
-const h=new MazeRun(p,exportMap(p).bytes,{'14,24':[[14,24],[16,24],[14,24]]});
+p.enemyPatrols={'14,24':[[14,24],[16,24],[14,24]]};
+const h=new MazeRun(p,exportMap(p).bytes,{});
 assert.equal(h.hasFace,false);
 h.x=14.5;h.y=21;h.angle=Math.PI/2;
 h.fire();assert.ok(!h.sprites[0].gone);
 h.use();assert.equal(h.free(26,22.25),false);
 h.keys.add(5);h.use();assert.equal(h.free(26,22.25),true);
-h.tick(.02,new Set());assert.ok(h.sprites[0].x>14);
+for(let i=0;i<33;i++)h.tick(1/12,new Set());
+assert.equal(h.sprites[0].x,16);
+for(let i=0;i<32;i++)h.tick(1/12,new Set());
+assert.equal(h.sprites[0].x,14);
 """)

@@ -71,12 +71,14 @@ def graphics(rtfs, faces):
             start = marker.end()
             identity = tuple(raw[start:start+2])
             obj = OBJECT.get(identity) or PROJECTILES.get(identity)
+            if identity[0] == 3 or identity in ((1, 12), (1, 13)):
+                obj = f'cai{identity[0]}{identity[1]:02x}'
             if not obj:
                 continue
             frames = sprites[obj] = {}
             pos = start + 2
-            # Five view angles per cycle. The first eight cycles are movement.
-            for index in range(40):
+            # Five view angles per cycle. Later cycles include attack poses.
+            for index in range(80):
                 height, shift = raw[pos+2:pos+4]
                 pos += 6
                 if height:

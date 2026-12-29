@@ -1,15 +1,12 @@
 // A local first-person inspection of a compiled map. No league writes.
 // Timing assumption shared with the patrol preview. Native delays are tick counts.
 const PLAY_HZ=12;
-// [starting health, close attack damage, reach]. See RESEARCH.md for row 0.
-const combatStats={
-  3001:[20,20,2],3006:[80,10,.5],9:[40,2,1],16:[250,20,2],
-  3004:[80,10,2],3002:[80,50,2],58:[80,50,2],3005:[80,10,1],
-  8:[100,30,.5],2013:[20,0,0],2023:[20,0,0]
-};
+// Health indices into the league launch parameter row.
+const healthIndex={3001:3,3006:7,9:5,16:20,3004:9,3002:11,58:14,3005:17,8:23,2013:0,2023:1};
 class MazeRun {
   constructor(project,bytes,routes,slot,sound=()=>{}){
     this.sound=sound;
+    this.enemies=new EnemyAI(this);
     this.bytes=bytes;
     this.face=data.players?.find(p=>p.id===slot?.owner_id)?.face||'Chris';
     this.target=slot?.power||100;
@@ -33,7 +30,7 @@ class MazeRun {
         this.x=x/64;this.y=y/64;this.angle=(facing-1)*Math.PI/4;
         continue;
       }
-      const route=id===8 && slot?.stationary?null:routes[patrolKey(obj)];
+      const route=id===8&&!slot?.stationary?routes.face:null;
       // Trace individual grid steps to handle routes with an entry leg.
       const track=[];
       if(route?.length){
@@ -48,9 +45,10 @@ class MazeRun {
       }
       const end=track.at(-1);
       const loop=track.length?track.findIndex(p=>samePoint(p,end)):0;
-      const [hp,damage,reach]=combatStats[id]||[0,0,0];
-      this.sprites.push({id,hp,damage,reach,angle:(facing-1)*Math.PI/4,x:x/64,y:y/64,track,loop,leg:0,dist:0,
+      const hp=leagueStats[healthIndex[id]]||0;
+      this.sprites.push({id,hp,angle:(facing-1)*Math.PI/4,x:x/64,y:y/64,track,loop,leg:0,dist:0,
         hostile:Object.hasOwn(data.groups['Enemies and hazards'],id)});
+      if(enemyTypes[id])bindEnemy(this.sprites.at(-1),obj[4]);
     }
     this.hasFace=this.sprites.some(o=>o.id===8);
     this.say(this.hasFace?'Collect power, then shoot the face':'Explore mode · No face placed');
@@ -129,17 +127,17 @@ class MazeRun {
     if(o.gone||!o.hp)return;
     o.hp=Math.max(0,o.hp-amount);
     o.hitUntil=this.time+.12;
+    if(o.ai)o.ai[0x77]=amount===10?2:6;
     if(o.hp){
       if(o.id===8)this.sound(41);
       this.say(labels['o'+o.id]+' · '+o.hp+' HP');
       return;
     }
+    if(o.ai){o.ai[11]=0;return;}
     o.gone=true;
     if(o.id===8){
       this.sound(45);
       if(!this.outcome)this.outcome=this.power>=this.target?'Target reached':'Below target';
-    }else if(o.id===3001){
-      this.blast(o,1);
     }else{
       this.sound(9);this.say(labels['o'+o.id]+' cleared');
     }
@@ -180,23 +178,6 @@ class MazeRun {
       if(t>=0&&t<limit&&Math.abs(a*dy-b*dx)<.34){hit=o;limit=t;}
     }
     if(hit)this.hit(hit,10);
-  }
-  enemyFire(o){
-    // CAI types 0x403 and 0x407. Wind-up and repeat timing are estimates.
-    const crash=o.id===16;
-    if(!crash&&o.id!==3002)return;
-    if(this.near(o,this,o.reach)||!this.near(o,this,12)||!this.clear(o,this)){
-      o.ready=null;
-      return;
-    }
-    o.ready??=this.time+(crash?40:18)/PLAY_HZ;
-    if(this.time<o.ready)return;
-    o.ready=null;
-    const angle=Math.atan2(this.y-o.y,this.x-o.x);
-    this.projectiles.push({id:crash?'crashShot':'girlShot',x:o.x,y:o.y,
-      dx:Math.cos(angle)/4,dy:Math.sin(angle)/4,angle,age:0,ticks:0,
-      damage:10,reach:crash ? .75 : 1});
-    if(crash)this.sound(15);
   }
   projectileStep(p){
     if(p.damage){
@@ -267,16 +248,14 @@ class MazeRun {
     const x=this.x+speed*(dx*f-dy*s),y=this.y+speed*(dy*f+dx*s);
     if(this.free(x,this.y))this.x=x;
     if(this.free(this.x,y))this.y=y;
+    this.enemies.tick(dt);
+    if(this.outcome)return;
     for(const o of this.sprites){
-      if(o.gone)continue;
+      if(o.gone||o.ai)continue;
       this.advance(o,dt);
-      if(o.damage){
-        this.enemyFire(o);
-        if(this.near(this,o,o.reach)&&this.clear(this,o)){
-          if(o.id===3001)this.hit(o,o.hp);
-          else if(!this.hurt)this.hurtPlayer(o.damage);
-          if(this.outcome)return;
-        }
+      if(o.id===8){
+        if(!this.hurt&&this.near(this,o,.5)&&this.clear(this,o))this.hurtPlayer(leagueStats[24]);
+        if(this.outcome)return;
         continue;
       }
       if(!this.near(this,o,1.5)||!this.clear(this,o))continue;

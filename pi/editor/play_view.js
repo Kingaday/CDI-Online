@@ -67,9 +67,10 @@ function discArt(art){
       return cache.get(key);
     },
     sprite(g,o){
-      const id=o.id===8?g.face:o.id,frames=art.sprites[id];
+      const state=o.ai&&'cai'+o.words.getUint16(0).toString(16);
+      const id=art.sprites[state]?state:o.id===8?g.face:o.id,frames=art.sprites[id];
       if(!frames)return;
-      const cycle=frames[5]?Math.floor(g.time*7)%8:0;
+      const cycle=o.ai?o.ai[12]-1:frames[5]?Math.floor(g.time*7)%8:0;
       const relative=Math.atan2(g.y-o.y,g.x-o.x)-o.angle;
       const direction=Math.round(relative*4/Math.PI+16)%8;
       const view=Math.min(direction,8-direction);
@@ -171,7 +172,7 @@ function playView(screen){
     c.globalAlpha=1;
     const visible=[];
     for(const o of [...g.sprites,...g.projectiles,...g.bursts]){
-      if(o.gone)continue;
+      if(o.gone||(o.ai?.[0]===3&&!art?.sprites['cai'+o.words.getUint16(0).toString(16)]))continue;
       const a=o.x-g.x,b=o.y-g.y,z=a*dx+b*dy;
       if(z<.08)continue;
       const scale=focal/z,big=o.hostile||o.id===8;
@@ -214,7 +215,7 @@ function playView(screen){
       if(g.bytes[i+4096])c.fillRect(i%64,i>>6,1,.35);
     }
     for(const o of [...g.sprites,...g.projectiles,...g.bursts]){
-      if(o.gone)continue;
+      if(o.gone||o.ai?.[0]===3)continue;
       c.fillStyle=o.id===8?'#63ffcf':o.hostile?'#ff687b':'#ffe16a';
       c.fillRect(o.x-.45,o.y-.45,.9,.9);
     }
@@ -292,7 +293,12 @@ function playView(screen){
     last=now;
     if(!paused&&!showMap&&!run.outcome){
       const steps=Math.ceil(elapsed*60);
-      for(let i=0;i<steps;i++)run.tick(elapsed/steps,keys);
+      try{
+        for(let i=0;i<steps;i++)run.tick(elapsed/steps,keys);
+      }catch(error){
+        console.error(error);
+        run.outcome='Preview stopped · '+error.message;
+      }
       draw();
     }
     frame=requestAnimationFrame(animate);

@@ -591,6 +591,8 @@ visibility generation, AI behaviour and padding semantics remain uncertain.
 Victory Lane and patrol variants loaded on hardware. Other custom layouts need individual testing. The editor exports uncompressed files. The Pi compresses them
 when preparing a game download.
 
+The editor playtest is a local simulation. It reads compiled geometry and patrols, but its rendering, timing, damage and switch interactions are design choices. Run `python3 -m unittest research.test_webplay` with the Issue 02 ISO and Node.js 18+ to check the model against Victory Lane and a keyed passage. These tests are separate from hardware observations.
+
 Run `python3 -m unittest research.test_native` from the repository root with
 the Issue 02 ISO and Node.js 18+ available. Tests compare all ten unedited
 exports with their source bytes and independently force a rebuild, comparing

@@ -1,7 +1,7 @@
 # Shared by setup.sh and upgrade.sh. Run those scripts from a normal Pi account.
 check_sources() {
     for file in network cdi.service cdi-editor.service editor/mazes.html editor/mazes.js \
-                editor/model.js editor/patrol.js editor/league.js editor/native.js; do
+                editor/model.js editor/patrol.js editor/play.js editor/play_view.js editor/league.js editor/native.js; do
         test -f "$file" || { echo "Missing $file. Copy the complete pi/ folder." >&2; exit 1; }
     done
     if [ -d ramraid-data ]; then

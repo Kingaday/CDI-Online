@@ -54,6 +54,15 @@ dialog .row{margin-top:18px}
 #patrol-visible,#all-patrols{accent-color:#ffd477}
 #patrol-target{margin-top:7px;width:100%}
 #patrol-panel small{line-height:1.35}
+#play{background:#7de3ca;color:#07141d;font-weight:700}
+#play-error{color:#ffcb84;display:block}
+#playtest{width:min(97vw,1140px,calc((100dvh - 176px)*1.78 + 38px));min-width:min(97vw,560px);padding:15px}
+#playtest header{margin-bottom:10px}
+#play-title{font-size:16px;margin-right:auto;overflow-wrap:anywhere}
+#playtest canvas{width:100%;height:auto;image-rendering:pixelated;border-radius:6px;outline:none}
+#playtest footer{font:13px system-ui;gap:12px}
+#playtest b{color:#7de3ca}
+#playtest small{display:block}
 </style>
 <main>
 <header><h1>RAM RAID<span>MAZE EDITOR</span></h1>
@@ -62,8 +71,9 @@ dialog .row{margin-top:18px}
 <button id="new">New blank maze</button><button id="open">Open file (.json / .map)…</button>
 <input hidden id="file" type="file" accept=".json,application/json,.map">
 <button id="downloads">Download…</button>
-<button id="manage">Manage players</button>
+<button id="play">▶ Playtest</button><button id="manage">Manage players</button>
 <select hidden id="deleted" aria-label="Restore deleted maze"></select></header>
+<span id="play-error" role="alert"></span>
 <dialog id="files"><h2>Download a copy</h2>
 <small>Files contain the design only. Ownership, power and face movement stay on the Pi.</small>
 <button id="save">Save project (.json)</button><small>Keep editing later with Open file. Includes unfinished work.</small>
@@ -138,6 +148,15 @@ dialog .row{margin-top:18px}
 <small>Shaded strips are controlled passages. Test custom layouts on hardware.
 All recorded placements are shown regardless of difficulty. Purple switch behaviour is unknown.</small>
 </main>
+<dialog id="playtest" aria-labelledby="play-title">
+<header><b>PLAYTEST</b><strong id="play-title"></strong>
+<button id="play-map">Map (M)</button><button id="play-reset">Restart (R)</button>
+<button id="play-exit">Back to editor (Esc)</button></header>
+<canvas id="screen" width="640" height="360" tabindex="0" aria-label="First-person maze playtest"></canvas>
+<footer><span><b>W S</b> Move · <b>A D</b> Strafe · <b>← →</b> Turn · <b>Shift</b> Run</span>
+<span><b>Space</b> Fire · <b>E</b> Use switch · <b>P</b> Pause</span></footer>
+<small>Local simulation · Simplified combat and timing · All placements shown · No league changes</small>
+</dialog>
 <script>
 const data = /*DATA*/;
 /*EDITOR*/

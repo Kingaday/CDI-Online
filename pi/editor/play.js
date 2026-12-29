@@ -1,0 +1,160 @@
+// A local first-person inspection of a compiled map. No league writes.
+class MazeRun {
+  constructor(project,bytes,routes,slot){
+    this.bytes=bytes;
+    this.target=slot?.power||100;
+    this.controls=new Map();this.sliding=new Map();
+    this.open=new Set();
+    this.keys=new Set();
+    this.sprites=[];
+    this.power=0;this.health=100;
+    this.time=this.cooldown=this.flash=this.hurt=this.messageUntil=0;
+    this.outcome='';
+    const {objects,switches}=nativeTables(bytes);
+    project.doors.forEach(([kind,edges],i)=>{
+      const control={kind,number:switches[i][3]};
+      if(kind===51)this.sliding.set(control.number,control);
+      for(const edge of edges)this.controls.set(edge,control);
+    });
+    for(const obj of objects){
+      const [id,x,y,facing]=obj;
+      if(id===1){
+        this.x=x/64;this.y=y/64;this.angle=(facing-1)*Math.PI/4;
+        continue;
+      }
+      const route=id===8 && slot?.stationary?null:routes[patrolKey(obj)];
+      // Trace individual grid steps to handle routes with an entry leg.
+      const track=[];
+      if(route?.length){
+        let [a,b]=route[0];
+        track.push([a,b]);
+        for(const [u,v] of route.slice(1)){
+          const count=Math.max(Math.abs(u-a),Math.abs(v-b));
+          for(let j=0;j<count;j++){
+            a+=Math.sign(u-a);b+=Math.sign(v-b);track.push([a,b]);
+          }
+        }
+      }
+      const end=track.at(-1);
+      const loop=track.length?track.findIndex(p=>samePoint(p,end)):0;
+      this.sprites.push({id,x:x/64,y:y/64,track,loop,leg:0,dist:0,
+        hostile:Object.hasOwn(data.groups['Enemies and hazards'],id)});
+    }
+    this.hasFace=this.sprites.some(o=>o.id===8);
+    this.say(this.hasFace?'Collect power, then shoot the face':'Explore mode · No face placed');
+  }
+  say(text){this.message=text;this.messageUntil=this.time+2;}
+  // State 2 is a conditional movement sample controlled by a switch number.
+  gate(u,v){
+    if(movement(this.bytes,u,v)!==2)return 0;
+    const number=this.bytes[NAV+(v>>2)*64+(u>>2)];
+    return this.open.has(number)?0:number;
+  }
+  free(x,y){
+    if(x<0||y<0||x>=64||y>=64)return false;
+    const u=Math.floor(x*4),v=Math.floor(y*4),state=movement(this.bytes,u,v);
+    return state===0 || (state===2 && !this.gate(u,v));
+  }
+  // Traverse quarter cells to see the same conditional passages as MoveGrid.
+  ray(dx,dy){
+    let u=Math.floor(this.x*4),v=Math.floor(this.y*4);
+    const sx=dx<0?-1:1,sy=dy<0?-1:1;
+    const du=dx ? .25/Math.abs(dx):Infinity,dv=dy ? .25/Math.abs(dy):Infinity;
+    let tx=dx?((u+(sx>0))*.25-this.x)/dx:Infinity;
+    let ty=dy?((v+(sy>0))*.25-this.y)/dy:Infinity;
+    for(let i=0;i<514;i++){
+      const vertical=tx<ty, t=vertical?tx:ty;
+      let edge=-1;
+      if(vertical){
+        const boundary=u+(sx>0);
+        if(boundary%4===0)edge=(v>>2)*64+(boundary>>2);
+        u+=sx;tx+=du;
+      }else{
+        const boundary=v+(sy>0);
+        if(boundary%4===0)edge=4096+(boundary>>2)*64+(u>>2);
+        v+=sy;ty+=dv;
+      }
+      const pos=vertical?this.y+dy*t:this.x+dx*t;
+      if(u<0||v<0||u>=256||v>=256)return {t,vertical,pos};
+      const gate=this.gate(u,v);
+      if(gate){
+        const control=this.sliding.get(gate);
+        return {t,vertical,pos,gate,control};
+      }
+      if(edge>=0 && this.bytes[edge]){
+        const control=this.controls.get(edge);
+        if(control?.kind===51 && this.open.has(control.number))continue;
+        return {t,vertical,pos,control};
+      }
+    }
+    return {t:96,pos:0};
+  }
+  use(){
+    const hit=this.ray(Math.cos(this.angle),Math.sin(this.angle));
+    if(!hit.control||hit.t>1.8)return this.say('Face a nearby switch');
+    const {kind,number}=hit.control;
+    if(this.open.has(number))return this.say('Already open');
+    const key={26:5,27:6,28:13}[kind];
+    if(key && !this.keys.has(key))return this.say('Need '+labels['o'+key]);
+    if(kind===52&&this.power<100)return this.say('Need 100 power');
+    this.open.add(number);this.say('Passage '+number+' open');
+  }
+  fire(){
+    if(this.cooldown>0||this.outcome)return;
+    this.cooldown=.22;this.flash=.08;
+    const dx=Math.cos(this.angle),dy=Math.sin(this.angle);
+    let limit=this.ray(dx,dy).t, hit;
+    for(const o of this.sprites){
+      if(o.gone||!(o.hostile||o.id===8))continue;
+      const a=o.x-this.x,b=o.y-this.y,t=a*dx+b*dy;
+      if(t>=0 && t<limit && Math.abs(a*dy-b*dx)<.34){hit=o;limit=t;}
+    }
+    if(!hit)return;
+    hit.gone=true;
+    if(hit.id===8)this.outcome=this.power>=this.target?'Target reached':'Below target';
+    else this.say(labels['o'+hit.id]+' cleared');
+  }
+  advance(o,dt){
+    if(o.track.length<2)return;
+    o.dist+=dt*data.patrolSteps[o.id]*12/64;
+    while(o.dist>=1){
+      o.dist--;
+      if(++o.leg===o.track.length-1)o.leg=o.loop;
+    }
+    const a=o.track[o.leg],b=o.track[o.leg+1]||a;
+    o.x=a[0]+(b[0]-a[0])*o.dist;o.y=a[1]+(b[1]-a[1])*o.dist;
+  }
+  tick(dt,keys){
+    if(this.outcome)return;
+    this.time+=dt;
+    this.cooldown-=dt;this.hurt=Math.max(0,this.hurt-dt);this.flash=Math.max(0,this.flash-dt);
+    const axis=(a,b)=>Number(keys.has(a))-Number(keys.has(b));
+    this.angle+=axis('ArrowRight','ArrowLeft')*dt*2.35;
+    const f=axis('KeyW','KeyS')||axis('ArrowUp','ArrowDown'),s=axis('KeyD','KeyA');
+    const speed=(keys.has('ShiftLeft')||keys.has('ShiftRight')?5:3)*dt/Math.max(1,Math.hypot(f,s));
+    const dx=Math.cos(this.angle),dy=Math.sin(this.angle);
+    const x=this.x+speed*(dx*f-dy*s),y=this.y+speed*(dy*f+dx*s);
+    if(this.free(x,this.y))this.x=x;
+    if(this.free(this.x,y))this.y=y;
+    for(const o of this.sprites){
+      if(o.gone)continue;
+      this.advance(o,dt);
+      if(Math.hypot(o.x-this.x,o.y-this.y)>.48||o.id===8)continue;
+      if(o.hostile){
+        if(!this.hurt){
+          this.health=Math.max(0,this.health-10);this.hurt=.8;
+          if(o.id===3001)o.gone=true;
+          if(!this.health){this.outcome='Out of health';return;}
+        }
+        continue;
+      }
+      o.gone=true;
+      if(o.id===2013)this.power+=10;
+      else if(o.id===2023)this.power=Math.max(0,this.power-10);
+      else if(o.id===2012)this.health=Math.min(100,this.health+25);
+      else if([5,6,13].includes(o.id))this.keys.add(o.id);
+      this.say(labels['o'+o.id]);
+    }
+    if(keys.has('Space'))this.fire();
+  }
+}

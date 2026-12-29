@@ -242,6 +242,22 @@ file restores automatic selection. To turn the editor off, run
 3. Choose **Add to league…**. Use a unique title of up to 32 ASCII characters. Start with a letter or digit. Spaces, periods, apostrophes, hyphens and underscores are also allowed after the first character. Choose any computer or registered player and set a value from 100 to 999. Tick **Stationary face** to keep the target still. Moving is the default. Refresh the editor after new registrations or transfers to see the latest names and owners.
 4. Choose **Add maze**. The owner gains that value immediately. The Pi allocates a new network ID starting at 0107. The maze is independent of the design you started with. Reopen the owner's profile from a different account to challenge it.
 
+#### Browser playtest
+
+Choose **▶ Playtest** to explore the current design, including unsaved edits. The editor asks the Pi for the patrols once per launch. The simulation runs in your browser. It leaves the draft, undo history, league scores and ownership intact.
+
+| Controls | Action |
+|---|---|
+| W / S or ↑ / ↓ | Walk forward or backward |
+| A / D, ← / →, Shift | Strafe, turn, hold to run |
+| E | Activate a nearby switch while facing it |
+| Space | Shoot at the crosshair |
+| M, P, R, Esc | Toggle overhead map, pause or resume, restart, return to editor |
+
+Try **Victory Lane** with its stationary face. Walk straight through the 16 yellow smileys until power reads 160. Stop before the green face and press **Space**. Shooting too early ends the run below target. Existing mazes use their saved target and face setting. Drafts use 100 power and a moving face when a route is available. You can also explore a draft without a face.
+
+Use this preview to check corridors, keys, sight lines and patrols. It shows all placements with original symbols. Enemies cause contact damage, shots have unlimited ammunition and one hit clears a target. Timing, power, combat and switch behaviour (especially purple switches) are approximations. Confirm final gameplay on the CD-i.
+
 #### Face and enemy patrols
 
 1. Open a maze. In **Inspect**, click a sprite or choose its name and starting coordinates under **Patrols**. **Find selected** zooms to it. The selected route is gold. Uncheck **Show all** to hide other routes. The **Patrols** checkbox toggles the entire overlay.

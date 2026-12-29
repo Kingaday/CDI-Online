@@ -140,6 +140,8 @@ opening a league design or importing a map. No extra database field is needed.
 | `editor/model.js` | Validates projects and edits placements, edges and linked passages. |
 | `editor/native.js` | Compiles native maps, including collision, visibility, switches and shared navigation directions. |
 | `editor/patrol.js` | Selects sprites, requests previews and draws patrols. |
+| `editor/play.js` | Simulates a private run using compiled collision samples, switch records and patrol traces from the read-only preview endpoint. |
+| `editor/play_view.js` | Draws the first-person view and overhead map on Canvas. Handles keyboard controls and discards the simulation on exit. |
 | `editor/league.js` | Manages drafts, published designs, maze settings and player accounts. |
 
 The packaged map digests still apply to the unmodified originals. The editor runs separately
@@ -230,6 +232,7 @@ Both installers use the complete `pi/` folder. Private assets live in the option
 | `research/trace.py` | Checks the executable's hash, finds byte patterns and disassembles 68000 code using Capstone. |
 | `research/ramraid.py` | Inspects the game programs and launch links on the original disc. |
 | `research/extract_ramraid.py` | Extracts game assets into `pi/ramraid-data/` and compiles Victory Lane. |
+| `research/test_webplay.py` | Checks the browser simulation with compiled editor maps and Node.js. |
 | `research/victory.js`, `research/test_native.py` | Generate Victory Lane and check the map compiler using shared `pi/editor/` resources. |
 | Top-level `README.md` | Wiring, installation, first call and everyday use. |
 | `RESEARCH.md` | Reverse-engineering notes, offsets and protocol evidence. |

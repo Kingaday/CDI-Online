@@ -154,6 +154,8 @@ sudo cat /etc/cdi-editor.password
 
 From a browser on the same trusted network, open `http://10.0.9.126:8765/` using your Pi's address. Sign in as **`editor`**. HTTP is unencrypted. Keep this port off the Internet.
 
+**Playtest before publishing** — Open a maze or draft and click **▶ Playtest**. Walk with **W/S**, turn with **←/→** and fire with **Space**. **Esc** returns to your edits. No dial-in, save or league challenge is needed. [Controls and simulation limits](pi/README.md#browser-playtest)
+
 **Try the patrol editor** — Open **Digital Fortress** and select **Drone · 39, 30** under **Patrols**. Choose **Find selected** to zoom to the Drone. The gold arrows show its route. Turn off **Show all** to hide the other paths. [Draw and test a custom route](pi/README.md#face-and-enemy-patrols)
 
 **Add a new maze**

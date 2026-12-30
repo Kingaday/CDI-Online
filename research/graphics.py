@@ -26,6 +26,24 @@ def encode(raw):
     return b64encode(raw).decode('ascii')
 
 
+def backdrop(raw):
+    """Decode the Issue 02 skyline and five changing CLUT entries."""
+    # cdi_game 0xb582 draws twenty 2080-byte rows from the horizon upwards.
+    sky = raw[0x188:0xa408]
+    # PLF contains five four-byte instructions per line. Each group repeats
+    # four times. No-ops retain the preceding RGB values, including at the end.
+    commands = raw[0xa40c:0xc3ec]
+    colours = [bytes(3)] * 5
+    rows = bytearray()
+    for line in range(0, 432, 4):  # Extend the last colour to a symmetric 90 rows.
+        for op, r, g, b in struct.iter_unpack('4B', commands[line*20:line*20+20]):
+            if 0x81 <= op <= 0x85:
+                colours[op-0x81] = bytes((r, g, b))
+        if line >= 72:
+            rows.extend(b''.join(colours))
+    return dict(sky=encode(sky), colours=encode(rows))
+
+
 def cockpit(raw):
     """Keep the PIC indices used by cdi_game's display routines."""
     pictures = {}
@@ -51,6 +69,7 @@ def graphics(rtfs, faces):
             raise ValueError(f'Unexpected Issue 02 graphics bank: {name}')
         if name == 'level02.tex':
             output['hud'] = cockpit(raw)
+            output['backdrop'] = backdrop(raw)
         # The mixed .aud bank starts with passage and switch textures.
         if name == 'level02.aud':
             raw = raw[1028:40358]

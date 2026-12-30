@@ -55,9 +55,35 @@ function discCockpit(bank,palette){
   };
 }
 
+// Build the panorama once. The last 160 pixels of each SKY row repeat
+// the beginning. Pad by 16 more on each side under the cockpit borders.
+function discBackdrop(bank){
+  const sky=atob(bank.sky),rgb=atob(bank.colours);
+  const strip=document.createElement('canvas');
+  strip.width=2112;strip.height=90;
+  const ctx=strip.getContext('2d'),image=ctx.createImageData(strip.width,strip.height);
+  for(let y=0;y<90;y++){
+    // The floor uses the same five indices with identical colours.
+    for(let x=0;x<strip.width;x++){
+      const index=y>=21&&y<=40?sky.charCodeAt((40-y)*2080+(x+1904)%1920):1;
+      const offset=(y*5+index-1)*3,pixel=(y*strip.width+x)*4;
+      for(let k=0;k<3;k++)image.data[pixel+k]=rgb.charCodeAt(offset+k);
+      image.data[pixel+3]=255;
+    }
+  }
+  ctx.putImageData(image,0,0);
+  return (c,angle,cockpit)=>{
+    const column=((Math.round(angle*960/Math.PI)%1920+1920)%1920)&~1;
+    // 192 pixels across the screen, 160 visible inside the cockpit.
+    if(cockpit)c.drawImage(strip,column,0,192,90,0,25,640,309);
+    else c.drawImage(strip,column+16,0,160,90,0,0,640,360);
+  };
+}
+
 function discArt(art){
   const cache=new Map(),wallPalette=atob(art.PLT),spritePalette=atob(art.PLS);
   return {
+    backdrop:art.backdrop?discBackdrop(art.backdrop):null,
     cockpit:art.hud?discCockpit(art,spritePalette):null,
     wall(id,time){
       const frames=art.walls[id];
@@ -177,9 +203,12 @@ function playView(screen){
   }
   function world(g,art){
     const dx=Math.cos(g.angle),dy=Math.sin(g.angle);
-    c.fillStyle=background;c.fillRect(0,0,640,360);
-    c.fillStyle='#387081';
-    for(let i=1;i<32;i++)c.fillRect(0,180+focal*.5/i,640,1);
+    if(art?.backdrop)art.backdrop(c,g.angle,art.cockpit);
+    else{
+      c.fillStyle=background;c.fillRect(0,0,640,360);
+      c.fillStyle='#387081';
+      for(let i=1;i<32;i++)c.fillRect(0,180+focal*.5/i,640,1);
+    }
     for(let x=0;x<640;x++){
       const k=(x-320)/focal,hit=g.ray(dx-dy*k,dy+dx*k,g.x,g.y,true);
       const kind=hit.active||hit.material===2?-1:hit.material===0?-2:hit.control?.kind||0;

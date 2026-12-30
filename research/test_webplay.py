@@ -44,15 +44,35 @@ class PlayTests(unittest.TestCase):
         run_js(play_model() + view + 'const bank=' + art.decode() + ';' + """
 const assert=require('node:assert/strict');
 const draws=[];
+let panorama;
 const document={createElement(){
   return {getContext:()=>({
     drawImage:(tile,...coords)=>draws.push([tile.width,tile.height,...coords]),
     clearRect(){},fillRect(){},fillText(){},save(){},restore(){},translate(){},scale(){},
     createImageData:(w,h)=>({data:new Uint8ClampedArray(w*h*4)}),
-    putImageData:image=>assert.ok(image.data.some(value=>value>0))
+    putImageData:image=>{
+      assert.ok(image.data.some(value=>value>0));
+      if(image.data.length===2112*90*4)panorama=image.data;
+    }
   })};
 }};
 const art=discArt(bank);
+assert.equal(discArt({...bank,backdrop:null}).backdrop,null);
+const sky=atob(bank.backdrop.sky);
+assert.equal(sky.length,2080*20);
+const pixel=(x,y)=>Array.from(panorama.slice((2112*y+x)*4,(2112*y+x)*4+4));
+assert.deepEqual(pixel(16,0),[54,16,80,255]);
+assert.deepEqual(pixel(16,40),[72,16,134,255]);
+assert.deepEqual(pixel(256,40),[16,16,55,255]);
+assert.deepEqual(pixel(16,45),[16,16,16,255]);
+assert.deepEqual(pixel(16,89),[16,54,16,255]);
+for(let y=21;y<=40;y++){
+  for(let x=0;x<192;x++)assert.deepEqual(pixel(x,y),pixel(x+1920,y));
+}
+for(const [angle,column] of [[0,0],[Math.PI/2,480],[-Math.PI/2,1440],[2*Math.PI,0]]){
+  art.backdrop(document.createElement().getContext(),angle,true);
+  assert.deepEqual(draws.at(-1),[2112,90,column,0,192,90,0,25,640,309]);
+}
 assert.equal(Object.keys(bank.walls).length,33);
 assert.equal(Object.keys(bank.hud).length,22);
 for(const [w,h,b] of Object.values(bank.hud))assert.equal(atob(b).length,w*h);

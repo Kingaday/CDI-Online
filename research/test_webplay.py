@@ -48,7 +48,7 @@ let panorama;
 const document={createElement(){
   return {getContext:()=>({
     drawImage:(tile,...coords)=>draws.push([tile.width,tile.height,...coords]),
-    clearRect(){},fillRect(){},fillText(){},save(){},restore(){},translate(){},scale(){},
+    clearRect(){},fillRect(){},strokeRect(){},fillText(){},save(){},restore(){},translate(){},scale(){},
     createImageData:(w,h)=>({data:new Uint8ClampedArray(w*h*4)}),
     putImageData:image=>{
       assert.ok(image.data.some(value=>value>0));
@@ -126,13 +126,23 @@ const game=new MazeRun(data.levels[0],originalBytes(0),{});
 const drone=game.sprites.find(o=>o.id===3006);
 game.sprites=[drone];
 game.x=9;game.y=40;
-const stack=[];
+const stack=[],markers=[];
 let y=0;
 const ctx=new Proxy({
   createLinearGradient:()=>({addColorStop(){}}),
+  fillRect(x,y,w,h){
+    if(this.fillStyle==='#ebce14')markers.push('arrow');
+    if(x===319&&y===169&&w===2&&h===6)markers.push('crosshair');
+  },
   save(){stack.push(y);},restore(){y=stack.pop();},translate(x,dy){y+=dy;}
 },{get:(target,key)=>target[key]??(()=>{})});
 const render=playView({height:480,getContext:()=>ctx});
+render(game,false,false,art);
+assert.deepEqual(markers.splice(0),Array(8).fill('arrow'));
+render(game,false,false,null);
+assert.deepEqual(markers.splice(0),['crosshair']);
+render(game,false,true,art);
+assert.deepEqual(markers,[]);
 const fire=new Set(['Space']);
 for(let i=0;i<80&&drone.ai[0]!==3;i++){
   game.angle=Math.atan2(drone.y-game.y,drone.x-game.x);

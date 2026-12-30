@@ -256,10 +256,21 @@ function playView(screen){
       }finally{c.restore();}
     }
     if(g.hurt>.55){c.fillStyle='#ff394531';c.fillRect(0,0,640,360);}
-    c.fillStyle=g.flash?'#ffdc72':'#c6fff5';
-    for(const d of [-11,5]){c.fillRect(319,180+d,2,6);c.fillRect(320+d,179,6,2);}
+    if(!art){
+      c.fillStyle=g.flash?'#ffdc72':'#c6fff5';
+      for(const d of [-11,5]){c.fillRect(319,180+d,2,6);c.fillRect(320+d,179,6,2);}
+    }
     const control=g.nearbySwitch();
     if(control&&!g.open.has(control.number))text('E · '+labels['d'+control.kind],320,222);
+  }
+  // Approximate the gun pointer in sprite palette yellow (entry 77).
+  function gunPointer(top){
+    for(const border of [2,0]){
+      c.fillStyle=border?'#141414':'#ebce14';
+      for(const [row,half] of [1,3,5,7,9,3,3,3].entries()){
+        c.fillRect(320-half-border,top+row*2-border,2*(half+border),2+2*border);
+      }
+    }
   }
   function overview(g){
     c.fillStyle='#091624';c.fillRect(0,0,640,360);
@@ -313,6 +324,7 @@ function playView(screen){
       if(showMap)overview(g);else world(g,art);
       basicHud(g);
     }
+    if(art&&!showMap)gunPointer(cockpit?345:307);
     if(g.outcome||paused){
       const offset=cockpit?34:0;
       c.fillStyle='#04121beb';c.fillRect(0,129+offset,640,102);

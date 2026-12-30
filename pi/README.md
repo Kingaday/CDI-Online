@@ -257,11 +257,11 @@ Choose **▶ Playtest** to explore the current design, including unsaved edits. 
 
 Press **G** or click **Use schematic** / **Use original** to switch graphics without restarting. The footer shows the current style. **Issue 02 graphics** includes the scrolling skyline, sky and floor colours, wall textures, enemies, smileys, keys, ammunition, medikits and portraits. The face starts with the maze owner's portrait. Drafts use Chris. **Challenger · Auto** selects the other portrait for the playtest. Choose Chris or Paul to override it locally. If the graphics switch or cockpit is missing, or the original view still has a blue floor with lines, rerun [extraction](#ram-raid-downloads) on your computer, upgrade with the resulting `ramraid-data/graphics.json` and reload the editor.
 
-**Original cockpit** — The 4:3 view shows health and power on the left, then weapon, ammunition and collected keys on the right. The target and coordinates appear below the preview. Switch weapons with **1** (gun), **2** (grenades) and **3** (missiles). The gun starts with 50 rounds. Pickups add 20 rounds, 3 grenades or 10 missiles. Each shot consumes one unit. An empty weapon clicks and shows a warning. Switch weapons or find a pickup to continue firing.
+**Original cockpit** — A small yellow arrow above the gun marks the firing direction. Its shape and position are approximate. Schematic mode uses a single centred crosshair. The 4:3 view shows health and power on the left, then weapon, ammunition and collected keys on the right. The target and coordinates appear below the preview. Switch weapons with **1** (gun), **2** (grenades) and **3** (missiles). The gun starts with 50 rounds. Pickups add 20 rounds, 3 grenades or 10 missiles. Each shot consumes one unit. An empty weapon clicks and shows a warning. Switch weapons or find a pickup to continue firing.
 
 | Weapon | Damage | Behaviour in the preview |
 |---|---:|---|
-| Gun | 10 | Hits the first shootable object in the crosshair. Hold Space to repeat. |
+| Gun | 10 | Hits the first shootable object straight ahead. Hold Space to repeat. |
 | Grenade | 80 | Bounces off walls, stops on contact with a target and explodes after about two seconds. |
 | Missile | 40 | Explodes near a target or on hitting a wall. |
 

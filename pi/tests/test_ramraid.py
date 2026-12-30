@@ -31,10 +31,13 @@ class RAMRaidTest(unittest.TestCase):
         library = rr.load()
         original = library.victory_raw
         for layout in (rr.VICTORY, 6):
-            args = dict(layout=layout, player_face='Paul', owner_face='Chris')
+            args = dict(layout=layout, stationary=False, player_face='Paul', owner_face='Chris')
             raw = None if layout == rr.VICTORY else original
             key = 'map 0100' if layout == rr.VICTORY else 'map 0107'
-            download = library.download(args,raw,stationary=False)
+            download = library.download(args,raw)
+            portraits = ('Chris', 'Paul') if layout == rr.VICTORY else ('Paul', 'Chris')
+            self.assertEqual(download['player face'], library.faces[portraits[0]])
+            self.assertEqual(download['owner face'], library.faces[portraits[1]])
             maze = decode_map(download[key])
             self.assertEqual(download['SBL 001'][0x1fab],8)
             face = next(o for o in rr.maps.decode(maze)['objects'] if o[0]==8)
@@ -50,11 +53,11 @@ class RAMRaidTest(unittest.TestCase):
                     direction = maze[0x9100+y+42] or direction
             self.assertEqual(visited,{31,32,33})
             self.assertEqual(maze[:0x9100],original[:0x9100])
-            self.assertEqual(decode_map(library.download(args,raw,stationary=True)[key]),original)
+            self.assertEqual(decode_map(library.download(dict(args,stationary=True),raw)[key]),original)
         blocked = bytearray(original)
         for x,y in [(41,32),(43,32),(42,31),(42,33)]:
             blocked[0x9100+64*y+x] = 0x10
-        fallback = library.download(args,bytes(blocked),stationary=False)
+        fallback = library.download(args,bytes(blocked))
         self.assertEqual(fallback['SBL 001'][0x1fab],0)
         self.assertEqual(decode_map(fallback[key]),blocked)
         self.assertEqual(library.ai[0x1fab],8)
@@ -72,13 +75,20 @@ class RAMRaidTest(unittest.TestCase):
             count = len(rr.MAP_DIGESTS) + int(library.victory is not None)
             self.assertEqual(encode.call_count, count)
             with patch.object(Path, 'read_bytes', side_effect=AssertionError('unexpected reread')):
-                challenge = dict(layout=0, player_face='Paul', owner_face='Chris')
+                challenge = dict(layout=0, stationary=False, player_face='Paul', owner_face='Chris')
                 first = library.download(challenge)
                 first['map 0101'] = b'override'
                 raid = library.download(challenge)
                 self.assertIs(raid['map 0101'], library.layouts[0])
                 self.assertEqual(raid['SBL 001'][0x1fab], 8)
             self.assertEqual(encode.call_count, count)
+
+    def test_face_uses_only_the_challenge_owner(self):
+        assets = {'player face': b'P'*rr.BLOCK, 'owner face': b'O'*rr.BLOCK}
+        request = rr.HEADER.pack(1, rr.FACE, 0, 0)
+        for name, expect in [(b'cdoab029', b'P'), (b'cdozz001', b'O'), (b'cdozz001\0', b'O')]:
+            response = rr.reply(request + name, assets, b'cdozz001')
+            self.assertEqual(response[3][rr.HEADER.size:], expect*rr.BLOCK)
 
     def test_fragment_retry_burst(self):
         peer = ('10.77.0.2', 6666)
@@ -141,7 +151,7 @@ class RAMRaidTest(unittest.TestCase):
         library = rr.load()
         victory = bool(library.victory)
         assets = library.download(dict(layout=rr.VICTORY if victory else 0,
-                                       player_face='Chris', owner_face='Paul'))
+                                       stationary=victory, player_face='Chris', owner_face='Paul'))
         for cmd, resource, name, count, filename in [
                 (0x81,100 if victory else 101,b'cdo12345',7 if victory else 49,'victory.map' if victory else 'level000.map'),
                 (0x83,0,b'cdoab029',2,'paulc.fce'),
@@ -151,7 +161,7 @@ class RAMRaidTest(unittest.TestCase):
             blocks = []
             for index in range(count):
                 packet = rr.HEADER.pack(index,cmd,resource,index)+name
-                payload = rr.reply(packet,assets)[3]
+                payload = rr.reply(packet,assets,b'cdoab029')[3]
                 self.assertEqual(len(payload),518)
                 self.assertEqual(rr.HEADER.unpack_from(payload),(index,cmd,count,index))
                 blocks.append(payload[6:])

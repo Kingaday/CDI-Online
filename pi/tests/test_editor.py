@@ -128,6 +128,37 @@ class DiscEditorTests(EditorAPI, unittest.TestCase):
             self.assertTrue(json.loads(data)['face'])
             self.assertNotIn('patrol',self.state(str(key))['level'])
 
+    def test_page_reuses_only_exact_templates(self):
+        def page():
+            html = self.lib.page().decode()
+            return json.JSONDecoder().raw_decode(html.split('const data = ', 1)[1])[0]
+
+        data = page()
+        for i in range(len(league.LAYOUTS)):
+            key = str(ramraid.slot(i))
+            slot = data['slots'][key]
+            self.assertNotIn('level', slot)
+            self.assertEqual(slot['template'], i)
+            self.assertEqual(data['levels'][i], json.loads(json.dumps(self.state(key)['level'])))
+        # A placement change keeps the same walls but needs its own design.
+        raw = bytearray((ramraid.ASSETS/'level000.map').read_bytes())
+        raw[0xa109] = 1 if raw[0xa109] != 1 else 2
+        updated = self.lib.update('101', data['slots']['101']['revision'], bytes(raw))
+        slot = page()['slots']['101']
+        self.assertNotIn('template', slot)
+        self.assertEqual(slot, json.loads(json.dumps(updated)))
+
+    def test_face_only_preview(self):
+        raw = (ramraid.ASSETS/'level001.map').read_bytes()
+        expected = editor_server.preview_patrol(raw)['face']
+        with patch.object(ramraid, 'enemy_patrols', side_effect=AssertionError('unexpected trace')), \
+                patch.object(editor_server.maps, 'decode', wraps=editor_server.maps.decode) as decode:
+            status, body = self.api('POST', '/patrol/face', raw)
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body), {'face': expected})
+        decode.assert_called_once_with(raw)
+        self.assertEqual(self.api('POST', '/patrol/face', raw, origin='http://elsewhere')[0], 403)
+
     def test_enemy_previews_and_publish(self):
         raw = (ramraid.ASSETS/'level001.map').read_bytes()
         status, body = self.api('POST','/patrol',raw)
@@ -158,6 +189,10 @@ class DiscEditorTests(EditorAPI, unittest.TestCase):
             expected[f'{x},31']=[[x,31],[x,33],[x,31]]
         raw[offset:offset+2]=bytes(2)
         raw=bytes(raw)
+        with patch.object(ramraid, 'enemy_patrols', wraps=ramraid.enemy_patrols) as trace:
+            routes = editor_server.preview_patrol(raw)
+            trace.assert_called_once()
+        self.assertEqual(editor_server.preview_patrol(raw, face_only=True), {'face':routes['face']})
         saved = self.lib.create('title=Bug+Lane&owner=zz001&power=100',raw)
         self.assertEqual(self.state(saved['key'])['level']['enemyPatrols'],expected)
         server = SimpleNamespace()

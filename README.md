@@ -120,7 +120,7 @@ First inbound SLIP IPv4 packet
 **Back on the Pi**, press **Ctrl+C** to exit the log viewer. The gateway keeps running. After your first successful call, enable answering after reboot.
 
 ```sh
-sudo systemctl enable cdi.service
+sudo systemctl enable --now cdi.service
 ```
 
 You can now close SSH and turn off your computer. Five seconds after hang-up, the Pi normally restarts the gateway to wait for another call.
@@ -202,16 +202,20 @@ ssh -t "$remote" "cd '$work/pi' && sh upgrade.sh"
 
 Keep the printed backup path private. It includes your configuration and the pre-upgrade league. This version uses **league schema 7**. Older software needs its matching [database backup for rollback](pi/README.md#rollback).
 
-**Back on the Pi**, check the services you use and watch for the dial tone.
+**Back on the Pi**, check that the gateway is running and will start after reboot. If you use the editor, check its service too.
 
 ```sh
-sudo systemctl is-active cdi.service
-# If you installed the editor
-sudo systemctl is-active cdi-editor.service
+systemctl is-active cdi.service
+systemctl is-enabled cdi.service
+# Only if you installed the editor
+systemctl is-active cdi-editor.service
+systemctl is-enabled cdi-editor.service
 sudo journalctl -fu cdi.service
 ```
 
-Reload the editor in your browser after upgrading. [Upgrade details](pi/README.md#upgrading-an-existing-gateway) · [Hardware results and remaining checks](pi/README.md#hardware-result-for-issue-02)
+Look for `active` and `enabled` for each service. In tone mode, wait for the dial tone message. Press **Ctrl+C** to leave the log. If a service is disabled, follow [automatic startup](pi/README.md#5-automatic-answering).
+
+Reload the editor tab so the browser uses the updated map and patrol code. Open a saved maze and check **Playtest** before publishing changes. [Upgrade details](pi/README.md#upgrading-an-existing-gateway) · [Hardware results and remaining checks](pi/README.md#hardware-result-for-issue-02)
 
 ## Troubleshooting
 
@@ -232,6 +236,7 @@ Reload the editor in your browser after upgrading. [Upgrade details](pi/README.m
 | Apply settings between calls | `sudo systemctl restart cdi.service` |
 | Stop answering calls and disable startup | `sudo systemctl disable --now cdi.service` |
 | Resume answering now and at boot | `sudo systemctl enable --now cdi.service` |
+| Start the installed LAN editor now and at boot | `sudo systemctl enable --now cdi-editor.service` |
 
 ## Reference
 

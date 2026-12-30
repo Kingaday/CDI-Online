@@ -218,16 +218,12 @@ def table(db, number, me):
                 '</pre>* Computer / &gt; You<p>' + ' | '.join(links))
 
 
-def slot(layout):
-    return 100 if layout == VICTORY else 101 + layout
-
-
 def map_filename(layout):
     if layout == VICTORY:
         return 'victory.map'
     if layout < len(LAYOUTS):
         return f'level{layout:03}.map'
-    return f'league-{slot(layout):04}.map'
+    return f'league-{ramraid.slot(layout):04}.map'
 
 
 def delete_maze(db, holding):
@@ -274,7 +270,7 @@ def edit_maze(db, row, title, owner, power, stationary):
 def add_maze(db, title, owner, power, raw, stationary=False):
     title = maze_settings(db, title, owner, power)
     layout = db.execute('SELECT max(layout)+1 FROM maps').fetchone()[0]
-    if slot(layout) > 9999:
+    if ramraid.slot(layout) > 9999:
         raise ValueError('No free network maze IDs.')
     db.execute('INSERT INTO maps(layout,title,stationary) VALUES (?,?,?)', (layout, title, stationary))
     db.execute('INSERT INTO custom_maps(layout,original) VALUES (?,?)', (layout, raw))
@@ -438,7 +434,7 @@ class Session:
                          (parts[1], parts[0], me['id'])).fetchone()
         if not row or not self.available(row['layout']):
             return page('Maze unavailable', TABLE)
-        number = slot(row['layout'])
+        number = ramraid.slot(row['layout'])
         stamp = next_stamp(db, me['id'], row['owner'], me['power'])
         if stamp is None:
             return page('No challenge codes left', TABLE)
@@ -468,7 +464,7 @@ class Session:
                                 AND c.id=(SELECT max(id) FROM challenges WHERE player=c.player)""", (ticket,)).fetchone()
             if not row or not self.available(row['layout']):
                 raise ValueError('RAM RAID challenge expired or unavailable')
-            number = slot(row['layout'])
+            number = ramraid.slot(row['layout'])
             # Snapshot the published map at redial for the duration of this game.
             layout = row['layout']
             raw = None
@@ -485,13 +481,13 @@ class Session:
                 if not original:
                     raise ValueError('Missing league maze')
                 raw = original['original']
-            selected = self.library.download(row, raw, stationary=bool(row['stationary']))
+            selected = self.library.download(row, raw)
             db.execute('UPDATE challenges SET started=CURRENT_TIMESTAMP WHERE ticket=?', (ticket,))
+        server.owner_name = b'cdo' + row['owner'].encode('ascii')
         server.assets = selected
-        server.owners = {b'cdo' + row['owner'].encode('ascii')}
         label = f'map {number:04}'
         dial.event('RAM RAID challenge', label, 'ready', len(selected[label]) // ramraid.BLOCK, 'fragments')
-        return server.owners
+        return server.owner_name
 
     def report(self, query):
         """Apply a structurally validated game report to this caller's latest raid."""

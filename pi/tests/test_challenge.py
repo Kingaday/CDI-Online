@@ -94,19 +94,19 @@ class ChallengeTests(unittest.TestCase):
             self.assertFalse(dial.take_redial())
             new = league.Session(self.path, library)
             server = SimpleNamespace()
-            owners = new.start(ticket, server)
-            self.assertEqual(owners,{b'cdo'+owner.encode()})
+            owner_name = new.start(ticket, server)
+            self.assertEqual(owner_name,b'cdo'+owner.encode())
             with self.assertRaises(ValueError):
                 new.start(ticket, server)
             def fetch(cmd, number, name=b'test'):
                 def block(i):
                     request = ramraid.HEADER.pack(i,cmd,number,i)+name
-                    return ramraid.reply(request,server.assets,server.owners)
+                    return ramraid.reply(request,server.assets,server.owner_name)
                 count = block(0)[2]
                 return b''.join(block(i)[3][6:] for i in range(count))
             files = ramraid.ASSETS
             self.assertEqual(decode_map(fetch(0x81,resource)),(files/f'level{layout:03}.map').read_bytes())
-            self.assertIsNone(ramraid.reply(bytes.fromhex('008100640000'),server.assets))
+            self.assertIsNone(ramraid.reply(bytes.fromhex('008100640000'),server.assets,server.owner_name))
             self.assertEqual(fetch(0x83,0,b'cdo'+owner.encode()),(files/ramraid.FACES[maze['face']]).read_bytes())
             self.assertEqual(fetch(0x83,0),(files/'paulc.fce').read_bytes())
             self.assertEqual(fetch(0x82,1),(files/'level02.cai').read_bytes().ljust(40*512,b'\0'))

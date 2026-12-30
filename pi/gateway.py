@@ -164,6 +164,7 @@ def main():
             srv.cfg, srv.names = cfg, names
             if handler is ramraid.Game:
                 game_server = srv
+                srv.owner_name = None
                 srv.assets = None  # Only an accepted league ticket selects a download.
             if handler is web.Web:
                 srv.league = session

@@ -18,6 +18,11 @@ VICTORY = -1
 ORIGINAL_LAUNCH = b'0101000303502050aa029676ab0292240012030012345670'
 
 
+def slot(layout):
+    # Victory Lane is layout -1, followed by the six disc layouts.
+    return 101 + layout
+
+
 def launch(number, player, owner, initial, *, stamp):
     """Use the verified Issue 02 example for all remaining fields."""
     if not (100 <= number <= 9999 and 0 <= initial <= 9999999):
@@ -41,7 +46,6 @@ def launch(number, player, owner, initial, *, stamp):
     return bytes(arg)
 
 
-OWNER_NAMES = {b'cdo' + ORIGINAL_LAUNCH[24:29]}
 ASSETS = Path(__file__).with_name('ramraid-data')
 VICTORY_DIGEST = '2eb3c43c095c48bfde72b01cdcfdb8d616554362d2aaf847583f662828352a9e'
 # Serve only the inspected Issue 02 files. In particular SBL is native game code.
@@ -157,11 +161,12 @@ def enemy_patrols(raw, objects, cells=None):
     return routes
 
 
-def face_patrol(raw):
+def face_patrol(raw, *, objects=None, tracks=None):
     """Keep existing loops or add a short return path to a download copy."""
     if len(raw) != 51200:
         raise ValueError('Unexpected map length')
-    objects, _ = maps.table(raw, 0xa100, maps.RECORD)
+    if objects is None:
+        objects, _ = maps.table(raw, 0xa100, maps.RECORD)
     occupied = {(obj[1], obj[2]) for obj in objects}
     index = next((i for i, obj in enumerate(objects) if obj[0] == 8), None)
     if index is None:
@@ -173,8 +178,9 @@ def face_patrol(raw):
     if raw[nav_index(x, y)]:
         return None
     # Automatic face turns must not redirect an enemy on a shared straight.
-    tracks = set()
-    enemy_patrols(raw, objects, tracks)
+    if tracks is None:
+        tracks = set()
+        enemy_patrols(raw, objects, tracks)
     if (x, y) in tracks:
         return None
     ends = {}
@@ -200,6 +206,24 @@ def face_patrol(raw):
     return bytes(result)
 
 
+def encode_moving_map(raw):
+    """Return None if the face cannot move safely within the download limit."""
+    patrol = face_patrol(raw)
+    if patrol is raw:
+        return encode_map(raw)
+    if patrol is not None:
+        try:
+            encoded = encode_map(patrol)
+        except ValueError:
+            # Added turns can push a near-limit layout over 32 KiB.
+            pass
+        else:
+            dial.event('RAM RAID face patrol added')
+            return encoded
+    dial.event('RAM RAID no safe patrol, using stationary face')
+    return None
+
+
 def verified(path, digest):
     raw = path.read_bytes()
     if hashlib.sha256(raw).hexdigest() != digest:
@@ -220,41 +244,30 @@ class Library:
     def layout_count(self):
         return len(self.layouts) + int(self.victory is not None)
 
-    def download(self, challenge, raw=None, *, stationary=None):
-        ai = self.ai
-        if stationary is None:
-            stationary = challenge['layout'] == VICTORY
-        encoded = None
-        if not stationary and raw is None and challenge['layout'] == VICTORY:
-            raw = self.victory_raw
-        if raw is not None:
-            if not stationary:
-                patrol = face_patrol(raw)
-                if patrol is not None and patrol != raw:
-                    try:
-                        encoded = encode_map(patrol)
-                    except ValueError:
-                        # Two new turns can push a near-limit layout over 32 KiB.
-                        patrol = None
-                    else:
-                        dial.event('RAM RAID face patrol added')
-                if patrol is None:
-                    stationary = True
-                    dial.event('RAM RAID no safe patrol, using stationary face')
+    def download(self, challenge, raw=None):
+        layout = challenge['layout']
+        stationary = challenge['stationary']
+        ai = self.ai.ljust(40 * BLOCK, b'\0')
+        if layout == VICTORY:
+            if not self.victory:
+                raise ValueError('Victory Lane unavailable')
+            player, owner = 'Chris', 'Paul'
+            if not stationary and raw is None:
+                raw = self.victory_raw
+        else:
+            player, owner = challenge['player_face'], challenge['owner_face']
+        if raw is None:
+            encoded = self.victory if layout == VICTORY else self.layouts[layout]
+        else:
+            encoded = None if stationary else encode_moving_map(raw)
             if encoded is None:
+                stationary = True
                 encoded = encode_map(raw)
         if stationary:
             # Use a private copy for this download only.
             ai = ai[:0x1fab] + b'\x00' + ai[0x1fac:]
-        if challenge['layout'] == VICTORY:
-            if not self.victory:
-                raise ValueError('Victory Lane unavailable')
-            return {'map 0100': encoded or self.victory, 'player face': self.faces['Chris'],
-                    'owner face': self.faces['Paul'], 'SBL 001': ai}
-        layout = challenge['layout']
-        return {f'map {101 + layout:04}': encoded or self.layouts[layout],
-                'player face': self.faces[challenge['player_face']],
-                'owner face': self.faces[challenge['owner_face']], 'SBL 001': ai}
+        return {f'map {slot(layout):04}': encoded, 'player face': self.faces[player],
+                'owner face': self.faces[owner], 'SBL 001': ai}
 
 
 def load(directory=ASSETS):
@@ -267,7 +280,7 @@ def load(directory=ASSETS):
         except (OSError, ValueError):
             dial.event('RAM RAID layout unavailable', path.name)
     faces = {name: files[path] for name, path in FACES.items()}
-    ai = files['level02.cai'].ljust(40 * BLOCK, b'\0')
+    ai = files['level02.cai']
     if ai[0x1fa6:0x1fae] != bytes.fromhex('206d001c70084e90'):
         raise ValueError('Unexpected face movement instruction')
     victory = victory_raw = None
@@ -278,7 +291,7 @@ def load(directory=ASSETS):
     return Library(layouts, faces, ai, victory, victory_raw)
 
 
-def reply(request, assets, owners=OWNER_NAMES):
+def reply(request, assets, owner_name):
     if not assets or len(request) < HEADER.size:
         return None
     packet, command, resource, index = HEADER.unpack_from(request)
@@ -288,7 +301,7 @@ def reply(request, assets, owners=OWNER_NAMES):
             return None
     elif command == FACE and resource == 0:
         # The launcher builds cdo + owner ID. The other face is the caller.
-        label = 'owner face' if request[HEADER.size:].rstrip(b'\0') in owners else 'player face'
+        label = 'owner face' if request[HEADER.size:].rstrip(b'\0') == owner_name else 'player face'
     elif command == SBL and resource == 1:
         label = 'SBL 001'
     else:
@@ -303,7 +316,7 @@ def reply(request, assets, owners=OWNER_NAMES):
 
 class Game(socketserver.BaseRequestHandler):
     def response(self, request):
-        return reply(request, self.server.assets, getattr(self.server, 'owners', OWNER_NAMES))
+        return reply(request, self.server.assets, self.server.owner_name)
 
     def newer_request_waiting(self, sock):
         # The client requests one fragment at a time but doesn't verify the
@@ -342,4 +355,4 @@ if __name__ == '__main__':
     if library.victory:
         print('Victory Lane 0100', len(library.victory)//BLOCK, 'fragments')
     for layout, data in library.layouts.items():
-        print(f'RAM RAID map {101+layout:04}', len(data)//BLOCK, 'fragments')
+        print(f'RAM RAID map {slot(layout):04}', len(data)//BLOCK, 'fragments')

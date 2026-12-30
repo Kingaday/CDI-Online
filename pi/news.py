@@ -62,10 +62,11 @@ class Settings:
 
 def picker(path, settings):
     name = parse_qs(urlsplit(path).query).get('group', [''])[0].strip()
-    groups = (name,) if settings.valid(name) else settings.favorites
+    valid = settings.valid(name)
+    groups = (name,) if valid else settings.favorites
     mode = 'public posting' if settings.post_as else 'read only'
     page = f'<html><title>Usenet</title><body>Usenet ({mode})<p>'
-    if name and not settings.valid(name):
+    if name and not valid:
         page += 'Invalid group name.<br>'
     for group in groups:
         page += f'<a href="news:{group}">{group}</a>'
@@ -188,7 +189,7 @@ def article(data, group, address):
     return b'\r\n'.join(result) + separator + body + b'.\r\n'
 
 
-def post(client, write, reader, address):
+def post(client, write, reader):
     # Buffer before opening a fresh TLS connection so modem delays cannot
     # expire the POST transaction. Never replay a possibly accepted article.
     write(b'340 Send article\r\n')
@@ -205,7 +206,7 @@ def post(client, write, reader, address):
             return False
         data.extend(row)
     try:
-        payload = article(bytes(data), reader.group, address)
+        payload = article(bytes(data), reader.group, reader.settings.post_as)
     except ValueError as err:
         dial.event('NNTP POST rejected', str(err))
         write(b'441 Invalid article\r\n')
@@ -246,10 +247,11 @@ def session(client, write, settings, connect=None):
     if connect is None:
         connect = partial(connect_news, settings.host)
     with ExitStack() as stack:
-        serve(client, write, Reader(stack, connect, settings), settings.post_as)
+        serve(client, write, Reader(stack, connect, settings))
 
 
-def serve(client, write, reader, post_as):
+def serve(client, write, reader):
+    post_as = reader.settings.post_as
     greeting = b'201 CD-i Usenet reader (no posting)\r\n'
     if post_as:
         greeting = b'200 CD-i Usenet posting enabled\r\n'
@@ -275,7 +277,7 @@ def serve(client, write, reader, post_as):
             if not post_as or arg or not reader.group:
                 dial.event('NNTP POST blocked', 'disabled' if not post_as else 'select a group')
                 write(b'440 Posting not permitted\r\n')
-            elif not post(client, write, reader, post_as):
+            elif not post(client, write, reader):
                 return
             continue
         if cmd == 'GROUP' and reader.settings.valid(arg):

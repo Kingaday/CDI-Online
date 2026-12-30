@@ -13,18 +13,21 @@ from .ramraid import folder, read, root
 BASE = Path(__file__).resolve().parents[1]
 PI = BASE / 'pi'
 
+# Only replace earlier generated atlases with a known digest.
+PREVIOUS_ATLASES = {
+    '9e4557b6cdfa85519da7ede941c8a1b2dff7e957e9f32a1d9030f9645c08fe5b',
+    '9c4a815c7f9cac71dca55473be4fdade2267130e1f1c5e5431379a6d25cf6f89',
+    '872362fa4505e12d6daf7fc1ab2a1113086d96c0e8660f5ca78abe6066287842',
+    'c438efc6f927a711c9a0da99cbbe856fccb55d88039d06a40b72857876754311',
+    '2414703d556db0f2036a5a6bd37253feac467e6bc3f23eef8d73610ad7ca3ee9',
+    '8481a92397d550898bf54a7ea4c2b8e97b71ea1e0f08e923d99d883039420e07',
+}
+
 
 def stage(path, raw):
     if path.exists():
         existing = path.read_bytes()
-        # Allow upgrading only known previous releases of the generated atlas.
-        if (path.name == 'graphics.json' and sha256(existing).hexdigest() in {
-                '9e4557b6cdfa85519da7ede941c8a1b2dff7e957e9f32a1d9030f9645c08fe5b',
-                '9c4a815c7f9cac71dca55473be4fdade2267130e1f1c5e5431379a6d25cf6f89',
-                '872362fa4505e12d6daf7fc1ab2a1113086d96c0e8660f5ca78abe6066287842',
-                'c438efc6f927a711c9a0da99cbbe856fccb55d88039d06a40b72857876754311',
-                '2414703d556db0f2036a5a6bd37253feac467e6bc3f23eef8d73610ad7ca3ee9',
-                '8481a92397d550898bf54a7ea4c2b8e97b71ea1e0f08e923d99d883039420e07'}):
+        if path.name == 'graphics.json' and sha256(existing).hexdigest() in PREVIOUS_ATLASES:
             path.write_bytes(raw)
         elif existing != raw:
             raise SystemExit(f'Existing file differs. Move it aside before extracting: {path}')

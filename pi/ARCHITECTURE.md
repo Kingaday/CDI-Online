@@ -102,7 +102,7 @@ After carrier and before game login, the Pi verifies the holding again.
 Slot 0100 uses fixed Chris and Paul faces. Other slots use the two profile faces.
 A stationary face uses a private copy of SBL 001 with the forward step set
 to zero. Moving faces use the verified original AI.
-The serial checksum correction uses the selected owner. IDs 0101–0106
+The UDP handler and serial checksum correction both use the single owner verified at redial. IDs 0101–0106
 select layouts 000–005. Starting a challenge records the connection only.
 
 The report omits the maze ID. The Pi assigns a distinct DD/MM/HH label
@@ -128,6 +128,8 @@ The current schema (7) stores movement settings in `maps.stationary` for all slo
 
 At ranked redial, `Session.start` reads a published override for that layout
 if present. For moving faces on custom layouts or slot 0100, `ramraid.face_patrol` checks the route against the collision grid and adds turn markers to a download copy when needed. The game server keeps the compressed bytes for that call.
+
+The editor uses the verified AI bytes from `ramraid.load()`. The gateway pads them to 40 blocks of 512 bytes only when preparing the CD-i download. The initial page includes each disc template once. A slot whose bytes exactly match a disc map refers to that template by index. The editor clones the design when opening it. Saved changes and other API responses carry the full design.
 
 The editor previews routes via `POST /patrol`. The response maps `face` and enemy spawn coordinates to lists of grid points. The Pi reserves traced enemy paths when generating automatic face turns. The editor checks custom routes against shared turns, switches and unmodified disc patrols.
 The browser validates each drawn segment against the compiled collision grid.
@@ -159,7 +161,7 @@ revision of the design and holding before replacing or deleting a maze. The edit
 
 The [playtest](README.md#browser-playtest) runs on the computer that opens the editor. It works while the gateway waits for a call. It does not dial, start a ranked challenge, publish a design or submit a score.
 
-1. The authenticated editor page includes the verified AI module and the disc templates. **Playtest** compiles a copy of the current draft and posts its 51,200 bytes to `/patrol` for the routes.
+1. The authenticated editor page includes the verified AI module and the disc templates. **Playtest** compiles a copy of the current draft. For a moving face it posts the 51,200 bytes to `/patrol/face` and receives only the face route. Automatic turns still avoid enemy paths. The browser simulates enemies from the compiled map. Stationary faces and drafts without a face skip the request.
 2. On first use, the browser requests `/graphics`. A missing graphics bank selects schematic mode. The optional `/audio/effects.json` and `/audio/track0.mp3` through `/audio/track6.mp3` routes serve extracted files. All media stays on the private network.
 3. The browser simulates combat and draws the scene. The challenger portrait appears during capture and replay in this local session. The turn speed preference uses browser storage under `ramraid.turnSpeed`. Closing the playtest discards the run and stops audio.
 
@@ -185,6 +187,8 @@ The [journal guide](README.md#reading-the-web-journal) explains what the gateway
 
 ## Source and installed files
 
+`setup.sh` and `upgrade.sh` share the file lists in `install.sh`. When adding a gateway module or editor resource, include it in `gateway_files` or `editor_files` so both the source check and installation pick it up. When `ramraid-data/` is present, the installer also checks the required `game_files` and copies any available Victory Lane, artwork and audio files.
+
 Both installers use the complete `pi/` folder. Private assets live in the optional `ramraid-data/` directory. Both services run installed copies. Editing the transfer folder has no effect until the files are installed.
 
 | Source file | Installed location | Role |
@@ -209,7 +213,7 @@ Both installers use the complete `pi/` folder. Private assets live in the option
 | `install.sh` | Installer folder only | Shared source checks and installation functions for the gateway, game and editor. |
 | `setup.sh` | Installer folder only | Fresh installation, dependencies, tests, service account, file copies and preflight. |
 | `tests/test_ramraid.py`, `test_league.py`, `test_challenge.py`, `test_scoring.py` | Installer folder only | Downloads, redial, profiles, scores, transfers and migration tests. |
-| `tests/test_editor.py` | Installer folder only | LAN access checks, layout publishing, restoration and redial tests. |
+| `tests/test_editor.py` | Installer folder only | LAN access checks, template reuse, patrol previews, layout publishing, restoration and redial tests. |
 | `tests/test_web.py` | Installer folder only | HTTP, FrogFind and upstream checks. |
 | `tests/test_news.py` | Installer folder only | NNTP reader and posting tests. |
 | `tests/test_mail.py` | Installer folder only | Simulated POP3, SMTP, MIME conversion and deletion tests. |

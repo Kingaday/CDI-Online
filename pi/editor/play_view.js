@@ -68,6 +68,8 @@ function discArt(art){
     },
     sprite(g,o){
       const state=o.ai&&'cai'+o.words.getUint16(0).toString(16);
+      // Older artwork banks lack death frames. Never substitute a live enemy.
+      if(o.ai?.[0]===3&&!art.sprites[state])return;
       const id=art.sprites[state]?state:o.id===8?g.face:o.id,frames=art.sprites[id];
       if(!frames)return;
       const cycle=o.ai?o.ai[12]-1:frames[5]?Math.floor(g.time*7)%8:0;
@@ -154,7 +156,7 @@ function playView(screen){
   }
   function sprite(g,o,art){
     const tile=art?.sprite(g,o);
-    if(tile)return tile;
+    if(tile||o.ai?.[0]===3)return tile;
     const key=o.id===8?g.face:o.id;
     if(!sprites.has(key))sprites.set(key,spriteTile(o,g.face));
     return sprites.get(key);
@@ -193,11 +195,12 @@ function playView(screen){
     c.globalAlpha=1;
     const visible=[];
     for(const o of [...g.sprites,...g.projectiles,...g.bursts]){
-      if(o.gone||(o.ai?.[0]===3&&!art?.sprites['cai'+o.words.getUint16(0).toString(16)]))continue;
+      if(o.gone)continue;
       const a=o.x-g.x,b=o.y-g.y,z=a*dx+b*dy;
       if(z<.08)continue;
       const scale=focal/z,big=o.hostile||o.id===8;
       const tile=sprite(g,o,art);
+      if(!tile)continue;
       const blast=o.id==='blast',grenade=o.id==='grenade',projectile=o.ticks!==undefined;
       // Face cycles 2–7 have 32 rows in a 64-row column at offsets 4…24.
       const cycle=o.id===8?o.ai[12]:0;
@@ -210,15 +213,18 @@ function playView(screen){
         alpha:blast?(o.until-g.time)/.24:o.hitUntil>g.time ? .55 : 1});
     }
     for(const {tile,width,x,y,size,z,alpha} of visible.sort((a,b)=>b.z-a.z)){
-      c.save();c.beginPath();
-      const end=Math.min(640,Math.ceil(x+width));
-      for(let i=Math.max(0,Math.floor(x));i<end;){
-        if(depth[i]<=z){i++;continue;}
-        const start=i++;
-        while(i<end&&depth[i]>z)i++;
-        c.rect(start,0,i-start,360);
-      }
-      c.clip();c.globalAlpha=alpha;c.drawImage(tile,x,y,width,size);c.restore();
+      c.save();
+      try{
+        c.beginPath();
+        const end=Math.min(640,Math.ceil(x+width));
+        for(let i=Math.max(0,Math.floor(x));i<end;){
+          if(depth[i]<=z){i++;continue;}
+          const start=i++;
+          while(i<end&&depth[i]>z)i++;
+          c.rect(start,0,i-start,360);
+        }
+        c.clip();c.globalAlpha=alpha;c.drawImage(tile,x,y,width,size);
+      }finally{c.restore();}
     }
     if(g.hurt>.55){c.fillStyle='#ff394531';c.fillRect(0,0,640,360);}
     c.fillStyle=g.flash?'#ffdc72':'#c6fff5';
@@ -264,7 +270,11 @@ function playView(screen){
     if(g.replay!==undefined)return victory(g,art,height);
     if(cockpit){
       c.fillStyle='#030915';c.fillRect(0,0,640,480);
-      c.save();c.translate(0,34);world(g,art);c.restore();
+      c.save();
+      try{
+        c.translate(0,34);
+        world(g,art);
+      }finally{c.restore();}
       cockpit(c,g);
       if(g.time<g.messageUntil){
         c.fillStyle='#04121bd9';c.fillRect(125,68,390,24);

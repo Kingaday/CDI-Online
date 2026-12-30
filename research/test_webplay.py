@@ -40,14 +40,14 @@ class PlayTests(unittest.TestCase):
         assets = folder(game['assets'])
         faces = {n: read(*assets[n]) for n in ('chris.fce', 'paulc.fce')}
         art = graphics(folder(game['rtfs']), faces)
-        view = (ROOT / 'pi/editor/play_view.js').read_text().split('// Schematic fallback')[0]
-        run_js(view + 'const bank=' + art.decode() + ';' + """
+        view = (ROOT / 'pi/editor/play_view.js').read_text().split('\n{\n  const dialog=')[0]
+        run_js(play_model() + view + 'const bank=' + art.decode() + ';' + """
 const assert=require('node:assert/strict');
 const draws=[];
 const document={createElement(){
   return {getContext:()=>({
     drawImage:(tile,...coords)=>draws.push([tile.width,tile.height,...coords]),
-    clearRect(){},save(){},restore(){},translate(){},scale(){},
+    clearRect(){},fillRect(){},fillText(){},save(){},restore(){},translate(){},scale(){},
     createImageData:(w,h)=>({data:new Uint8ClampedArray(w*h*4)}),
     putImageData:image=>assert.ok(image.data.some(value=>value>0))
   })};
@@ -100,6 +100,38 @@ crash.ai[12]=1;
 assert.notEqual(art.sprite(state,crash),walk);
 state.time=1;
 assert.notEqual(art.sprite(state,{...token,id:2013}),art.sprite({...state,time:0},{...token,id:2013}));
+
+// Silicon Valley: keep redrawing the cockpit during a distant Drone death.
+const game=new MazeRun(data.levels[0],originalBytes(0),{});
+const drone=game.sprites.find(o=>o.id===3006);
+game.sprites=[drone];
+game.x=9;game.y=40;
+const stack=[];
+let y=0;
+const ctx=new Proxy({
+  createLinearGradient:()=>({addColorStop(){}}),
+  save(){stack.push(y);},restore(){y=stack.pop();},translate(x,dy){y+=dy;}
+},{get:(target,key)=>target[key]??(()=>{})});
+const render=playView({height:480,getContext:()=>ctx});
+const fire=new Set(['Space']);
+for(let i=0;i<80&&drone.ai[0]!==3;i++){
+  game.angle=Math.atan2(drone.y-game.y,drone.x-game.x);
+  game.tick(1/12,fire);
+}
+assert.equal(drone.ai[0],3);
+assert.ok(Math.hypot(drone.x-game.x,drone.y-game.y)>5);
+assert.ok(art.sprite(game,drone));
+const oldArt=discArt({...bank,sprites:{...bank.sprites,cai301:undefined}});
+assert.equal(oldArt.sprite(game,drone),undefined);
+render(game,false,false,oldArt);
+assert.throws(()=>render(game,false,false,{...art,sprite(){throw Error('test failure');}}),/test failure/);
+assert.equal(y,0);assert.equal(stack.length,0);
+for(let i=0;i<15;i++){
+  render(game,false,false,art);
+  assert.equal(y,0);assert.equal(stack.length,0);
+  game.tick(1/12,fire);
+}
+assert.equal(game.health,100);
 """)
 
     def test_combat(self):

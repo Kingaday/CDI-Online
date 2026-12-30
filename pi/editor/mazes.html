@@ -65,9 +65,11 @@ dialog .row{margin-top:18px}
 #playtest footer{font:13px system-ui;gap:12px}
 #playtest b{color:#7de3ca}
 #playtest small{display:block}
-#play-audio{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:8px 0}
-#play-audio label{display:flex;align-items:center;gap:6px;margin:0}
-#play-audio input{width:90px;padding:0;accent-color:#7de3ca}
+#play-controls{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:8px 0}
+#play-controls label{display:flex;align-items:center;gap:6px;margin:0}
+#play-controls input{width:90px;padding:0;accent-color:#7de3ca}
+#play-audio{display:contents}
+#turn-value{min-width:4ch;font-variant-numeric:tabular-nums;color:#7de3ca}
 #play-audio select{padding:3px 6px}
 #audio-status{color:#ffcb84}
 </style>
@@ -164,12 +166,15 @@ All recorded placements are shown regardless of difficulty. Purple switches open
 <canvas id="screen" width="640" height="360" tabindex="0" aria-label="First-person maze playtest"></canvas>
 <footer><span><b>W S</b> Move · <b>A D</b> Strafe · <b>← →</b> Turn · <b>Shift</b> Run</span>
 <span><b>1 / 2 / 3</b> Weapon · <b>Space</b> Fire · <b>E</b> Use switch · <b>P</b> Pause</span></footer>
+<div id="play-controls">
+<label>Turn speed <input id="turn-speed" type="range" min="10" max="100" step="5" value="50">
+<output id="turn-value" for="turn-speed">50%</output></label>
 <div id="play-audio" hidden>
 <label id="effects-label">Effects <input id="effects-volume" type="range" min="0" max="100" value="65"></label>
 <label id="track-label">Music <select id="play-track"></select></label>
 <input id="music-volume" aria-label="Music volume" type="range" min="0" max="100" value="25">
 <span id="audio-status" role="status"></span>
-</div>
+</div></div>
 <small><span id="play-stats"></span> · <span id="play-art"></span> · Local simulation · Simplified combat and timing · All placements shown · No league changes</small>
 </dialog>
 <script>

@@ -6,6 +6,8 @@ const healthIndex={3001:3,3006:7,9:5,16:20,3004:9,3002:11,58:14,3005:17,8:23,201
 class MazeRun {
   constructor(project,bytes,routes,slot,sound=()=>{},challenger){
     this.sound=sound;
+    this.turnSpeed=.5;
+    this.turnDirection=0;
     this.enemies=new EnemyAI(this);
     this.bytes=bytes;
     this.ownerFace=data.players?.find(p=>p.id===slot?.owner_id)?.face||'Chris';
@@ -230,12 +232,25 @@ class MazeRun {
       return true;
     });
   }
+  // Apply one small step immediately, even for a tap between animation frames.
+  // Only time beyond the tap window contributes to continuous rotation.
+  turn(direction,dt=0){
+    if(direction!==this.turnDirection){
+      this.turnDirection=direction;
+      this.turnDelay=.1;
+      this.angle+=direction*this.turnSpeed*Math.PI/90;
+    }
+    if(!direction)return;
+    const held=Math.max(0,dt-this.turnDelay);
+    this.turnDelay=Math.max(0,this.turnDelay-dt);
+    this.angle+=direction*this.turnSpeed*2.35*held;
+  }
   tick(dt,keys){
     if(this.outcome)return;
     this.time+=dt;
     this.cooldown-=dt;this.hurt=Math.max(0,this.hurt-dt);this.flash=Math.max(0,this.flash-dt);
     const axis=(a,b)=>Number(keys.has(a))-Number(keys.has(b));
-    this.angle+=axis('ArrowRight','ArrowLeft')*dt*2.35;
+    this.turn(axis('ArrowRight','ArrowLeft'),dt);
     const f=axis('KeyW','KeyS')||axis('ArrowUp','ArrowDown'),s=axis('KeyD','KeyA');
     const speed=(keys.has('ShiftLeft')||keys.has('ShiftRight')?5:3)*dt/Math.max(1,Math.hypot(f,s));
     const dx=Math.cos(this.angle),dy=Math.sin(this.angle);

@@ -346,6 +346,26 @@ function playView(screen){
 {
   const dialog=$('playtest'),screen=$('screen'),keys=new Set();
   let run,start,render,frame,last,paused,showMap,disc,audio;
+  const turnSpeed=$('turn-speed');
+  const speedKey='ramraid.turnSpeed';
+  try{
+    const saved=Number(localStorage.getItem(speedKey));
+    if(saved>=10&&saved<=100)turnSpeed.value=String(saved);
+  }catch{} // Storage can be disabled for the editor.
+  function updateSpeed(){
+    $('turn-value').textContent=turnSpeed.value+'%';
+    if(run)run.turnSpeed=Number(turnSpeed.value)/100;
+  }
+  turnSpeed.oninput=updateSpeed;
+  turnSpeed.onchange=()=>{
+    updateSpeed();
+    try{localStorage.setItem(speedKey,turnSpeed.value);}catch{}
+    screen.focus();
+  };
+  function clearKeys(){
+    keys.clear();
+    run?.turn(0);
+  }
   const graphicsButton=$('play-graphics');
   let original=false;
   function setGraphics(enabled){
@@ -391,12 +411,12 @@ function playView(screen){
   }
   function restart(){
     audio?.restart();
-    run=start();keys.clear();paused=showMap=false;
+    run=start();updateSpeed();clearKeys();paused=showMap=false;
     last=performance.now();screen.focus();draw();
   }
   function toggleMap(){
     if(run.outcome)return;
-    keys.clear();showMap=!showMap;screen.focus();draw();
+    clearKeys();showMap=!showMap;screen.focus();draw();
   }
   $('play').onclick=async()=>{
     $('play-error').textContent='';
@@ -432,7 +452,7 @@ function playView(screen){
   $('play-map').onclick=toggleMap;
   $('play-exit').onclick=()=>dialog.close();
   dialog.onclose=()=>{
-    cancelAnimationFrame(frame);keys.clear();run=start=null;
+    cancelAnimationFrame(frame);clearKeys();run=start=null;
     audio?.close();audio=null;
   };
   dialog.onkeydown=e=>{
@@ -446,18 +466,23 @@ function playView(screen){
     if(e.code==='KeyR')return restart();
     if(e.code==='KeyM')return toggleMap();
     if(e.code==='KeyP'&&!run.outcome){
-      keys.clear();showMap=false;paused=!paused;draw();return;
+      clearKeys();showMap=false;paused=!paused;draw();return;
     }
     if(paused||showMap||run.outcome)return;
     if(e.code.startsWith('Digit')){
       run.weapon=Number(e.code.at(-1));draw();return;
     }
     keys.add(e.code);
+    if(e.code==='ArrowRight'||e.code==='ArrowLeft'){
+      run.turn(Number(keys.has('ArrowRight'))-Number(keys.has('ArrowLeft')));
+    }
     if(e.code==='KeyE')run.use();
     if(e.code==='Space'){run.fire();draw();}
   };
-  dialog.onkeyup=e=>keys.delete(e.code);
+  dialog.onkeyup=e=>{
+    if(keys.delete(e.code)&&(e.code==='ArrowLeft'||e.code==='ArrowRight'))run.turn(0);
+  };
   window.addEventListener('blur',()=>{
-    if(dialog.open&&!run.outcome){keys.clear();paused=true;showMap=false;draw();}
+    if(dialog.open&&!run.outcome){clearKeys();paused=true;showMap=false;draw();}
   });
 }

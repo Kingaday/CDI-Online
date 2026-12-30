@@ -164,6 +164,29 @@ for(let i=0;i<15;i++){
 assert.equal(game.health,100);
 """)
 
+    def test_turn_speed(self):
+        run_js(play_model() + """
+const assert=require('node:assert/strict');
+const level=blank(),bytes=exportMap(level).bytes;
+for(const fps of [30,60,120]){
+  const g=new MazeRun(level,bytes,{});
+  const right=new Set(['ArrowRight']),left=new Set(['ArrowLeft']);
+  const check=angle=>assert.ok(Math.abs(g.angle-angle)<1e-8);
+  g.turn(1);g.turn(0);check(Math.PI/180);
+  for(let i=0;i<fps/10;i++)g.tick(1/fps,left);
+  check(0);
+  g.turn(0);
+  g.turnSpeed=.1;
+  g.turn(1);g.turn(0);check(Math.PI/900);
+  g.turnSpeed=1;
+  for(let i=0;i<fps;i++)g.tick(1/fps,right);
+  const end=Math.PI/900+Math.PI/90+.9*2.35;
+  check(end);
+  g.tick(1/fps,new Set());check(end);
+  g.tick(1/fps,left);check(end-Math.PI/90);
+}
+""")
+
     def test_combat(self):
         # Compare the preview against the parameter row selected by league launches.
         rtfs = folder(folder(root['game'])['rtfs'])

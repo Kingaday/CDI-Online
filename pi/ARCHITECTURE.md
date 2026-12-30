@@ -1,18 +1,20 @@
-# CD-Online Issue 02 on a Raspberry Pi 3 B+
+# CD-Online Issue 02 on a Raspberry Pi
 
 The Pi acts as the player's private dial-up provider. It answers the call, completes the login prompts, and provides local DNS, web, mail and Usenet services. The CD-i still runs its own 1996 TCP/IP stack and browser. The Pi makes separate Internet requests when a service needs them. Use a private, isolated modem pair because the gateway accepts any modem and local POP3 credentials. No disc patch or public telephone connection is required.
 
 ## End-to-end map
 
+The diagram shows the default direct connection. Tests used a Raspberry Pi 3 B+, a Dell/Lenovo RD02-D400 USB voice modem on `/dev/ttyACM0`, an original Philips modem and a CD-i 450 for RAM RAID. Hardware selection depends on the serial interface, answer mode and disc support. See [compatibility checks](README.md#1-check-the-physical-link-first) for other models.
+
 ```text
-Philips CD-i · Issue 02 · browser, mail, news and RAM RAID
+CD-i player · Issue 02 · browser, mail, news and RAM RAID
 10.77.0.2
     ↕ serial
-Philips CD-i modem
+Compatible CD-i modem
     ↕ private RJ11 line with a line voltage inducer
-Dell / Lenovo RD02-D400 USB voice modem
-    ↕ /dev/ttyACM0
-┌──────────────────── Raspberry Pi 3 B+ ─────────────────────┐
+Linux-supported USB voice modem
+    ↕ serial port configured in [modem]
+┌──────────────────── Raspberry Pi ──────────────────────────┐
 │ tone.py      Dial tone and keypad detection               │
 │ dial.py      Answer → text login → SLIP packet exchange   │
 │     ↕                                                     │
@@ -153,6 +155,14 @@ The installer generates a separate password and systemd loads it from
 HTTP Basic authentication. It checks Host, Origin and the
 revision of the design and holding before replacing or deleting a maze. The editor service has write access to `/var/lib/cdi/` for SQLite transactions and overrides. Systemd blocks `/etc/cdi.toml`. The browser receives player IDs and names, excluding subscriber hashes. An authenticated `POST /slots` validates the native map, title, owner, power and face option and creates the design and holding in one transaction. File names are derived from database layout IDs. The CD-i interface has no editor route.
 
+### Browser playtest
+
+The [playtest](README.md#browser-playtest) runs on the computer that opens the editor. It works while the gateway waits for a call. It does not dial, start a ranked challenge, publish a design or submit a score.
+
+1. The authenticated editor page includes the verified AI module and the disc templates. **Playtest** compiles a copy of the current draft and posts its 51,200 bytes to `/patrol` for the routes.
+2. On first use, the browser requests `/graphics`. A missing graphics bank selects schematic mode. The optional `/audio/effects.json` and `/audio/track0.mp3` through `/audio/track6.mp3` routes serve extracted files. All media stays on the private network.
+3. The browser simulates combat and draws the scene. The challenger portrait appears during capture and replay in this local session. The turn speed preference uses browser storage under `ramraid.turnSpeed`. Closing the playtest discards the run and stops audio.
+
 ## How the Pi handles links
 
 The homepage at `/` or `/frog.htm` contains the FrogFind logo, search form and credits. The Pi fetches and caches a valid `/frog.gif` for the call. The Usenet picker has a separate address, `http://10.77.0.1/news.htm`.
@@ -253,7 +263,14 @@ for file in pi/network pi/setup.sh pi/install.sh pi/upgrade.sh; do
 done
 ```
 
-With a raw Issue 02 ISO in the project root, run `python3 -m research.extract_ramraid` to prepare game assets. Extraction compiles Victory Lane. Both extraction and `python3 -m unittest research.test_native` require Node.js 18+. Keep the ISO and the generated `pi/ramraid-data/` directory out of commits. Use a clean checkout without assets to verify that the gateway can still run independently of RAM RAID.
+For the compiler and playtest suites, follow the [extraction prerequisites](../README.md#3-prepare-the-files-on-your-computer) on your computer. The tests read the raw Issue 02 ISO and use Node.js 18+. FFmpeg is optional for generating music files.
+
+```sh
+python3 -m research.extract_ramraid
+python3 -m unittest -v research.test_native research.test_webplay
+```
+
+Keep the ISO and the generated `pi/ramraid-data/` directory out of commits. Use a clean checkout without assets to verify that the gateway can still run independently of RAM RAID.
 
 ## Operating notes
 
@@ -268,7 +285,7 @@ With a raw Issue 02 ISO in the project root, run `python3 -m research.extract_ra
 | Editor address | `CDI_EDITOR_IP` in `/etc/cdi-editor.env`, then restart `cdi-editor.service` |
 | Published layouts | Use the [LAN editor](README.md#league-maze-editor) between games. The next ranked download uses the new layout. |
 
-For persistent source changes, edit the Mac source and install the matching copy on the Pi. Restarting ends any active call. Reload systemd with `sudo systemctl daemon-reload` when changing a unit file.
+For persistent source changes, edit your local checkout and install the matching copy on the Pi. Restarting ends any active call. Reload systemd with `sudo systemctl daemon-reload` when changing a unit file.
 
 ```sh
 # Inspect the running SLIP service on the Pi

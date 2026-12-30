@@ -2,11 +2,11 @@
 
 Start with the [wiring and first-call guide](../README.md) if you have the full repository. This reference also works from the installer folder on the Pi. Commands run on the Pi unless marked otherwise.
 
-[Install](#raspberry-pi-3-b-quick-start) · [Upgrade](#upgrading-an-existing-gateway) · [Settings](#configuration) · [Modem](#1-check-the-physical-link-first) · [News](#usenet-settings) · [RAM RAID](#ram-raid-downloads) · [Editor](#league-maze-editor) · [Web](#frogfind-search-and-reader) · [Mail](#receiving-email)
+[Install](#raspberry-pi-quick-start) · [Upgrade](#upgrading-an-existing-gateway) · [Settings](#configuration) · [Modem](#1-check-the-physical-link-first) · [News](#usenet-settings) · [RAM RAID](#ram-raid-downloads) · [Editor](#league-maze-editor) · [Web](#frogfind-search-and-reader) · [Mail](#receiving-email)
 
-## Raspberry Pi 3 B+ quick start
+## Raspberry Pi quick start
 
-Use a fresh Raspberry Pi OS Lite card with Python 3.11+, a normal SSH login with sudo access and a free USB serial port. Connect the original CD-i modem to the RD02-D400 USB voice modem through a private line voltage inducer. See [physical checks](#1-check-the-physical-link-first) for alternatives. Anyone with access to the modem line can use the enabled services.
+Use a fresh Raspberry Pi OS Lite card with Python 3.11+, a normal SSH login with sudo access and a free USB serial port. For the default setup, connect a compatible CD-i modem to a Linux-supported USB voice modem through a private line voltage inducer. See [physical checks](#1-check-the-physical-link-first) for alternatives. Anyone with access to the modem line can use the enabled services.
 
 For RAM RAID, first [extract the disc assets on your computer](../README.md#3-prepare-the-files-on-your-computer) and copy the entire prepared `pi/` folder. A plain Git checkout can run the web, mail and news gateway without disc assets.
 
@@ -100,7 +100,11 @@ If the previous installation had no league database, skip the database restore o
 
 ## 1. Check the physical link first
 
-For the [DreamPi hardware setup](https://dreamcastlive.net/dreampi-tutorial/), keep the USB voice modem and line voltage inducer. Start with a clean Raspberry Pi OS Lite card. The original DreamPi daemon and this service cannot share the serial device. The tutorial lists Dell/Lenovo RD02-D400. Check the actual model.
+**Tested example** — A Raspberry Pi 3 B+, Dell/Lenovo RD02-D400 (reported as Lenovo USB Modem `17ef:7000` on `/dev/ttyACM0`), original Philips CD-i modem and CD-i 450 were used for the Issue 02 tests. Other models can work. Check the following before substituting equipment.
+
+- **Pi** — Choose an OS image and power supply for the board. The installer uses Python 3.11+, systemd, Linux TUN, nftables and a serial device accessible to the `dialout` group.
+- **CD-i** — Check that the player runs the DVC edition of Issue 02, supports the modem connection and can tone dial. If settings disappear after power-off, check the player's saved memory before investigating redial failures.
+- **USB modem** — Check the Linux driver and command set. For the [DreamPi-style direct link](https://dreamcastlive.net/dreampi-tutorial/), use `answer = "tone"`. For an isolated PBX that rings the answering modem, use `answer = "ring"`. Both require data answer mode. Only tone mode needs the voice commands below. Stop any other program using the modem, including DreamPi.
 
 The default tone mode follows the [DreamPi modem approach](https://github.com/Kazade/dreampi/blob/master/dreampi.py). The Pi generates 8 kHz unsigned PCM in voice mode, watches for DLE plus a keypad digit, stops the tone, leaves voice mode and waits eight seconds before ATA. Select tone dialing on the CD-i. Use the profile test below. Avoid numbers shorter than five digits. The default 350 + 440 Hz tone is configurable. Try tone_hz = [425] if the CD-i expects a single European tone. Set answer_delay in seconds so the CD-i finishes dialing before ATA. The modem must support class 8, VLS=1, VSM=1 at 8000 Hz, VTX and DTMF events. The basic probe alone does not check these. Voice mode requires 115200 baud or higher. If it hangs at “Sending dial tone”, check DTMF events and line audio. If it fails after detection, check the modem's voice termination response.
 
@@ -117,7 +121,7 @@ lsusb
 /usr/bin/python3 -m unittest -v
 ```
 
-The Dell needs a Linux driver exposing a usable serial modem with AT commands and data answer mode. A USB listing alone is insufficient. Prefer the stable /dev/serial/by-id path. A software modem that requires an unavailable driver needs a different modem. Check that no terminal, ModemManager session or getty is using the port.
+Set `[modem].device` in `/etc/cdi.toml` to the serial port that Linux assigned. Prefer a stable `/dev/serial/by-id/` path when available. If the modem appears in `lsusb` but has no serial port, check driver support. Check that no terminal, ModemManager session or getty is using the port.
 
 ### Version 2 profile
 
@@ -145,7 +149,7 @@ sudo -u cdi python3 /opt/cdi/preflight.py
 
 The preflight modem probe sends ATZ and the configured initialization string. It resets the active modem settings. Expect “Modem ready”. If the combined command returns ERROR check the modem manual for supported DTR and carrier settings. Port speed is the USB serial rate, independent of the negotiated telephone speed.
 
-Leave both mail hosts empty on the first test and set `post_as = ""` for read-only news. Keep `answer = "tone"` and select the correct Dell serial device. The dummy dial-in password travels over the isolated line in clear text.
+Leave both mail hosts empty on the first test and set `post_as = ""` for read-only news. Keep `answer = "tone"` and select the correct modem serial device. The dummy dial-in password travels over the isolated line in clear text.
 
 ## 3. First Aberdeen call
 
@@ -244,7 +248,7 @@ file restores automatic selection. To turn the editor off, run
 
 #### Browser playtest
 
-Choose **▶ Playtest** to explore the current design, including unsaved edits. The editor asks the Pi for the patrols once per launch. The simulation runs in your browser. It leaves the draft, undo history, league scores and ownership intact.
+Choose **▶ Playtest** to explore the current design, including unsaved edits. The editor asks the Pi for the patrols once per launch. The simulation runs in your browser. It leaves the draft, undo history, league scores and ownership intact. The browser uses schematic graphics if the artwork is absent. Turn speed is available even without audio files.
 
 | Controls | Action |
 |---|---|
@@ -283,11 +287,11 @@ Try **Victory Lane** with its stationary face. Walk straight through the 16 yell
 - Blue, yellow and red switches require the matching key. Power switches require at least 100 power. You keep the key or power.
 - Purple switches (type 51) make their own wall passable. Walk through the changed surface. No separate link is needed.
 
-Switches stay open until you restart or leave the playtest. Rerun the extraction script before upgrading to include the four extra wall materials.
+Switches stay open until you restart or leave the playtest.
 
 **Enemy behaviour** — Both graphic modes use the enemy decision routines from your extracted `level02.cai`. The route overlay shows planned turns. During play, an enemy can interrupt its patrol to attack. Try a Drone patrol behind a wall, then step into view. For a ranged test, place Girl facing you down a corridor and compare with a wall across it. Press **M** to inspect positions and **R** to restart. Victory Lane has no enemies to test.
 
-Run the extraction script again before upgrading from an earlier preview to get the extra attack and death frames. The original graphics mode uses the animation selected by each enemy. The schematic view uses symbols.
+The original graphics mode uses the animation selected by each enemy. The schematic view uses symbols.
 
 The preview shows all placements and uses league health and damage values. Timing, movement, line of sight, knockback, projectile collisions, sprite angles, lighting and the appearance of activated passages remain approximate. Unrecognised wall materials use schematic artwork. Confirm final gameplay on the CD-i.
 
@@ -302,7 +306,7 @@ The preview shows all placements and uses league health and damage values. Timin
 
 **Inspect an original route** — Open Digital Fortress. Select **Drone · 39, 30**, then **Find selected**. To try a shorter route, choose **Draw patrol**, click (38,30) and **Close loop**. Use **Add as new maze…** to test a copy.
 
-**Test two enemy routes on the CD-i 450** — Open an unmodified Victory Lane layout. Keep the smileys and place the following enemies using the palette. For each one, choose **Draw patrol**, click its turns in order and choose **Close loop**.
+**Test two enemy routes on your CD-i** — Open an unmodified Victory Lane layout. Keep the smileys and place the following enemies using the palette. For each one, choose **Draw patrol**, click its turns in order and choose **Close loop**.
 
 | Enemy | Place at | Turns before closing |
 |---|---|---|
@@ -311,7 +315,7 @@ The preview shows all placements and uses league health and damage values. Timin
 
 Choose **Add as new maze…** and name the copy **Patrol Lab**. Choose an opponent, 100 power and **Stationary face**. Reload the page and reopen the saved copy. Verify both routes, then challenge the owner on the CD-i. Watch from the start before approaching. The Bug should shuttle across the corridor and the Drone should follow a square. See the [initial hardware observations](#hardware-result-for-issue-02).
 
-**Face test on the CD-i 450** — Use a copy of Victory Lane with the face at (42,32). Click (43,32), (43,31), (42,31) and **Close loop**. Check the coordinates below the canvas while hovering. Publish, refresh the editor and reopen the maze to verify the square. Raid it from a different account. From the start, watch the face move away, sideways, back and sideways again.
+**Face test on your CD-i** — Use a copy of Victory Lane with the face at (42,32). Click (43,32), (43,31), (42,31) and **Close loop**. Check the coordinates below the canvas while hovering. Publish, refresh the editor and reopen the maze to verify the square. Raid it from a different account. From the start, watch the face move away, sideways, back and sideways again.
 
 For a moving face the Pi keeps an existing safe route. If a custom layout lacks one, it tries a short patrol on the download copy and logs `RAM RAID face patrol added`. If there is no safe space, it logs `RAM RAID no safe patrol, using stationary face`. Leave a clear grid point on each side of the face. This automatic fallback only changes the download. Hand-drawn routes are saved with the design.
 
@@ -598,6 +602,8 @@ sudo journalctl -fu cdi.service
 Restart with `sudo systemctl restart cdi` after edits. Stop automatic answering with `sudo systemctl disable --now cdi`. The service removes its own interface and nft table. Do not run manual mode and the service together. If a separate firewall manager reloads its rules, check `sudo nft list table ip cdi_gateway` before using the gateway.
 
 ## Hardware result for Issue 02
+
+These observations describe the tested setup. They do not establish which other models are compatible.
 
 The Raspberry Pi 3 B+ and RD02-D400 on `/dev/ttyACM0` established SLIP using the Aberdeen profile. The first logged IPv4 packet went to the original mail server at `194.130.212.34:110`. The player displayed the FrogFind homepage and logo. Usenet reading worked and Mixmin accepted a post to `misc.test` with status 240.
 

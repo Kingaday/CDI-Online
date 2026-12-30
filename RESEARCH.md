@@ -6,6 +6,12 @@ The disc runs its own 68000 network stack in `cdi_app`. The [Pi gateway](pi/ARCH
 
 The executable contains a conditional mail check, DNS setup, a timed ICMP echo request and several hang-up paths. The original disconnect remains unexplained. A missed ping alone has not been shown to trigger it. The Issue 01 footage and Issue 02 hardware tests are separate evidence.
 
+## Test equipment and scope
+
+The Aberdeen SLIP tests used a Raspberry Pi 3 B+ and a Dell/Lenovo RD02-D400 USB modem. RAM RAID was tested with an original Philips modem and a CD-i 450 with working saved memory. Model names in the logs identify the equipment used. Other models can work with the same interfaces. See the [hardware selection guide](README.md#1-connect-the-hardware) and [modem checks](pi/README.md#1-check-the-physical-link-first).
+
+Hardware observations below refer to the original player unless a section identifies the browser preview. A successful browser playtest checks the local simulation. It cannot verify dialling, redial timing or how the CD-i renders a new maze.
+
 ## Observing a call on the Pi
 
 Start with `sudo journalctl -fu cdi.service`. The service creates `cdi0` before dialing. For optional packet summaries, install tcpdump and run this in another Pi terminal while the service waits for a call.
@@ -689,10 +695,21 @@ Four remaining pickup records are in `game/rtfs/level02.aud`. At decimal offsets
 
 Sprite class and subtype come from the allocation branches above. The decoder reads six-byte frame headers with height and width shift, followed by column-major indices. The preview uses up to sixteen cycles with five viewing angles, treating 0 and 255 as transparent. It draws the owner's 32 × 32 face with the sprite palette. Enemy cycles come from the AI state. Other cycle timing, mirroring and lighting are approximations. The extracted `graphics.json` stays in the ignored private asset directory.
 
-The editor playtest is a local simulation. It reads compiled geometry and patrols, but its rendering, timing, attack patterns and switch interactions are approximations. Run `python3 -m unittest research.test_webplay` with the Issue 02 ISO and Node.js 18+ to check the model against Victory Lane and a keyed passage. These tests are separate from hardware observations.
+### Browser controls and verification
 
-Run `python3 -m unittest research.test_native` from the repository root with
-the Issue 02 ISO and Node.js 18+ available. Tests compare all ten unedited
+The keyboard response is a browser design choice. A tap turns 1° at the default 50%. After 100 ms the player turns continuously at the selected fraction of 2.35 radians per second. The preview checks this behaviour at 30, 60 and 120 simulation updates per second. The schematic view draws one crosshair. The original view approximates the yellow pointer above the gun using sprite palette entry 77. The eight directional pictures at indices 21–28 accompany the overhead position and heading calculation at `cdi_game 0x17106–0x1719a`.
+
+A Silicon Valley recording showed the viewport slipping down after a Drone died. A missing death-frame lookup interrupted the drawing pass before the 34-pixel cockpit translation was restored. The regression test shoots a distant Drone, checks the older graphics fallback and verifies that the drawing state is restored after an injected rendering error.
+
+Run these checks from the repository root with the Issue 02 ISO and Node.js 18+ available.
+
+```sh
+python3 -m unittest -v research.test_native research.test_webplay
+```
+
+The browser tests use the extracted data and a simulated Canvas. They cover Victory Lane, face capture, enemy states, all 30 disc switches, combat, keyboard precision, graphics and audio decoding. Rendering and timing still need side-by-side comparison with the CD-i.
+
+The compiler tests compare all ten unedited
 exports with their source bytes and independently force a rebuild, comparing
 collision samples at x and y 5 through 250 inclusive. They also verify
 conditional switch numbers, object edits, a custom passage, invalid input and

@@ -27,7 +27,7 @@ sudo install -o root -g cdi -m 640 example.toml /etc/cdi.toml
 start_editor new
 lsusb
 /usr/bin/python3 -m serial.tools.list_ports -v
-echo 'Check the Dell serial device. Leave mail host empty.'
+echo 'Check the modem serial device. Leave mail host empty.'
 sudoedit /etc/cdi.toml
 sudo -u cdi /usr/bin/python3 /opt/cdi/preflight.py
 echo 'Ready for the first isolated call. Run sudo systemctl start cdi.service'

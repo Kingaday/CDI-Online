@@ -10,7 +10,7 @@ import dial
 
 def checks(cfg, routes):
     if cfg['modem']['answer'] == 'tone' and cfg['modem']['baud'] < 115200:
-        yield 'Set 115200 baud for the RD02-D400 voice mode.'
+        yield 'Set at least 115200 baud for tone mode.'
     for route in routes:
         if route.get('dev') == 'cdi0' or route.get('type') == 'local' or (
                 route.get('dev') and not route.get('gateway')):

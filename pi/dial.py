@@ -127,9 +127,8 @@ def udp_sum(ip, udp):
 
 class Download:
     """Track the owner used on this game call for the Issue 02 checksum fix."""
-    def __init__(self, owners=None):
-        from ramraid import OWNER_NAMES
-        self.owner_names = OWNER_NAMES if owners is None else owners
+    def __init__(self, owner_name):
+        self.owner_name = owner_name
         self.owner = b''
 
     def trace(self, ip, inbound):
@@ -153,7 +152,7 @@ class Download:
                 status = 'no UDP checksum'
             elif udp_sum(ip, udp) == 0:
                 status = 'UDP checksum OK'
-                if udp[9:12] == b'\x83\x00\x00' and udp[14:] in self.owner_names:
+                if udp[9:12] == b'\x83\x00\x00' and udp[14:] == self.owner_name:
                     self.owner = udp[14:]
             else:
                 status = 'bad UDP checksum'
@@ -176,8 +175,8 @@ class Download:
         return ip
 
 
-def bridge(port, tun, carrier, game=False, owners=None):
-    download = Download(owners) if game else None
+def bridge(port, tun, carrier, owner_name=None):
+    download = Download(owner_name) if owner_name is not None else None
 
     def chunks():
         while not carrier or port.cd:
@@ -185,12 +184,12 @@ def bridge(port, tun, carrier, game=False, owners=None):
             if tun in ready:
                 answer = os.read(tun, 2048)
                 port.write(frame(answer))
-                if game:
+                if download:
                     download.trace(answer, False)
             if port in ready:
                 yield port.read(max(1, min(port.in_waiting, 4096)))
     first = True
-    waiting_for_map = game
+    waiting_for_map = download is not None
     for ip in packets(chunks()):
         if len(ip) < 20 or ip[0] >> 4 != 4 or int.from_bytes(ip[2:4], 'big') != len(ip):
             continue
@@ -211,7 +210,7 @@ def bridge(port, tun, carrier, game=False, owners=None):
                 # Only the six header bytes, never the trailing subscriber name.
                 event('RAM RAID UDP request header', ip[offset+8:offset+14].hex())
                 waiting_for_map = False
-        if game:
+        if download:
             ip = download.trace(ip, True)
         os.write(tun, ip)
 
@@ -262,15 +261,13 @@ def call(cfg, probe=False, on_login=None, on_challenge=None):
             time.sleep(.8)
             with open('/dev/net/tun', 'r+b', buffering=0) as tun:
                 fcntl.ioctl(tun, 0x400454ca, struct.pack('16sH22x', b'cdi0', 0x1001))
-                owners = None
-                if game:
-                    owners = on_challenge(ticket)
+                owner_name = on_challenge(ticket) if game else None
                 subscriber = login(port, cfg, game)
                 if on_login and not game:
                     on_login(subscriber)
                 del subscriber
                 event('Dial-in prompts complete, switching to SLIP')
-                bridge(port, tun.fileno(), m['carrier'], game, owners)
+                bridge(port, tun.fileno(), m['carrier'], owner_name)
                 event('Modem reports DCD low')
         except Exception as exc:
             event('Call stopped', type(exc).__name__)

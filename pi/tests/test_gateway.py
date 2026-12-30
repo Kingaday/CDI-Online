@@ -129,13 +129,13 @@ class TestGateway(unittest.TestCase):
         port.read.return_value = packet(1,bytes(8))+udp+udp
         with patch('dial.select.select',return_value=([port],[],[])), patch('dial.os.write') as send, \
                 patch('sys.stdout',new_callable=io.StringIO) as log:
-            dial.bridge(port,1,True,game=True)
+            dial.bridge(port,1,True,b'cdozz001')
         self.assertEqual(send.call_count,3)
         self.assertEqual(log.getvalue().count('RAM RAID UDP request header 008100640000'),1)
         self.assertNotIn('subscriber'.encode().hex(),log.getvalue())
 
     def test_game_serial_trace(self):
-        download = dial.Download()
+        download = dial.Download(b'cdoab029')
         header = bytes.fromhex('4500002c0000000040110000')
         client = bytes.fromhex('0a4d0002')
         server = bytes.fromhex('c282d423')
@@ -161,7 +161,7 @@ class TestGateway(unittest.TestCase):
                     + bytes([0, size]) + bytes.fromhex(checksum + request) + name)
 
         owner = packet('8f05', '348300000001', b'cdoab029')
-        download = dial.Download()
+        download = dial.Download(b'cdoab029')
         self.assertEqual(download.trace(owner, True), owner)
         # Fixed vectors for two face fragments, SBL and an odd length name.
         for request, name, legacy, standard in [
@@ -171,13 +171,13 @@ class TestGateway(unittest.TestCase):
                 ('388300000000', b'abc', '2d7c', '2ddd')]:
             wire = packet(legacy, request, name)
             expected = packet(standard, request, name)
-            self.assertEqual(dial.Download().trace(wire, True), wire)
+            self.assertEqual(dial.Download(b'cdoab029').trace(wire, True), wire)
             self.assertEqual(download.trace(wire, True), expected)
             self.assertEqual(download.trace(expected, True), expected)
             damaged = wire[:-1] + b'x'
             self.assertEqual(download.trace(damaged, True), damaged)
 
-        league_call = dial.Download({b'cdozz001'})
+        league_call = dial.Download(b'cdozz001')
         league_call.trace(packet('78f4', '348300000001', b'cdozz001'), True)
         for req, legacy, standard in [('358300000000', '9333', '0d64'),
                                       ('378200010000', '9133', '0b64')]:

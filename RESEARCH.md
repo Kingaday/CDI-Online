@@ -701,7 +701,17 @@ The keyboard response is a browser design choice. A tap turns 1° at the default
 
 A Silicon Valley recording showed the viewport slipping down after a Drone died. A missing death-frame lookup interrupted the drawing pass before the 34-pixel cockpit translation was restored. The regression test shoots a distant Drone, checks the older graphics fallback and verifies that the drawing state is restored after an injected rendering error.
 
-Run these checks from the repository root with the Issue 02 ISO and Node.js 18+ available.
+### Checking the editor and browser simulation
+
+The editor reuses a disc template only when all 51,200 bytes match. Identical walls alone cannot establish that the object positions, headings or patrols match. With the default league and local assets, the initial page went from 957,549 to 888,836 bytes after referencing the six matching templates and compacting the JSON. The size depends on the league and published edits.
+
+The editor needs enemy paths to draw its overlays. The browser simulation reads enemy movement from the compiled map and AI module. It requests only the moving face route at launch. When the Pi must generate turns for the face, it still traces enemy paths to avoid redirecting them.
+
+Run the Pi tests from the repository root with the extracted maps available for the editor checks. The compiler and browser tests also require the Issue 02 ISO and Node.js 18+.
+
+```sh
+(cd pi && python3 -m unittest -v)
+```
 
 ```sh
 python3 -m unittest -v research.test_native research.test_webplay

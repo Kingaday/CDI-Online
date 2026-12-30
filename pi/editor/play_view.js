@@ -426,9 +426,9 @@ function playView(screen){
       const {bytes}=exportMap(project);
       if(!project.objects.some(o=>o[0]===1))throw Error('Place a player start first.');
       audio=playAudio(data.audio);
-      const routes=await request('/patrol','POST',bytes);
       const portrait=$('play-portrait');
       portrait.hidden=!project.objects.some(o=>o[0]===8);
+      const routes=portrait.hidden||slot?.stationary?{}:await request('/patrol/face','POST',bytes);
       start=()=>new MazeRun(project,bytes,routes,slot,audio?.sound,portrait.value);
       if(!render){
         const graphics=await request('/graphics','GET');

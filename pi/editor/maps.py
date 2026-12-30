@@ -77,4 +77,4 @@ def build(payload):
     template = (HERE / 'mazes.html').read_text(encoding='utf8')
     script = '\n'.join((HERE / n).read_text(encoding='utf8')
                        for n in ('model.js', 'native.js', 'patrol.js', 'mazes.js', 'league.js', 'play_ai.js', 'play.js', 'play_audio.js', 'play_view.js'))
-    return template.replace('/*DATA*/', json.dumps(payload).replace('<', r'\u003c')).replace('/*EDITOR*/', script)
+    return template.replace('/*DATA*/', json.dumps(payload, separators=(',', ':')).replace('<', r'\u003c')).replace('/*EDITOR*/', script)

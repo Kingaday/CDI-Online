@@ -41,7 +41,7 @@ function context(id){
 function openDraft(project){if(load(project))context('');}
 function active(id,discard=false){
   const slot=slots[id];
-  if(load({format:'ramraid-1',name:slot.title,...slot.level},discard))context(id);
+  if(load({format:'ramraid-1',name:slot.title,...(slot.level ?? data.levels[slot.template])},discard))context(id);
   $('slot').value=current;
 }
 $('slot').onchange=e=>{

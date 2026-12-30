@@ -248,7 +248,7 @@ file restores automatic selection. To turn the editor off, run
 
 #### Browser playtest
 
-Choose **▶ Playtest** to explore the current design, including unsaved edits. The editor asks the Pi for the patrols once per launch. The simulation runs in your browser. It leaves the draft, undo history, league scores and ownership intact. The browser uses schematic graphics if the artwork is absent. Turn speed is available even without audio files.
+Choose **▶ Playtest** to explore the current design, including unsaved edits. For a moving face, the editor asks the Pi for its route at launch. Stationary faces and drafts without a face skip this request. The simulation runs in your browser. It leaves the draft, undo history, league scores and ownership intact. The browser uses schematic graphics if the artwork is absent. Turn speed is available even without audio files.
 
 | Controls | Action |
 |---|---|
@@ -594,10 +594,20 @@ The Pi accepts HTML, plain text, JPEG and GIF responses up to 256 KiB before and
 Use `answer = "tone"` for the DreamPi wiring or `"ring"` for a PBX. The `"manual"` setting needs an interactive terminal and cannot answer under this service. Set `carrier = true` after verifying that the modem drops DCD on disconnect. The service recreates the interface and starts a fresh process five seconds after each call. Check logs for configuration errors before leaving it running.
 
 ```sh
-sudo systemctl daemon-reload
 sudo systemctl enable --now cdi.service
-sudo journalctl -fu cdi.service
+systemctl is-enabled cdi.service
+systemctl is-active cdi.service
 ```
+
+The gateway and editor have separate boot settings. If you installed RAM RAID and want both services available after reboot, also run the following.
+
+```sh
+sudo systemctl enable --now cdi-editor.service
+systemctl is-enabled cdi-editor.service
+systemctl is-active cdi-editor.service
+```
+
+Expect `enabled` for startup and `active` for the running service. You only need to enable each service once. After a reboot, use `sudo journalctl -b -u cdi.service -u cdi-editor.service -n 40 --no-pager` to check the current boot for modem readiness and the LAN editor address.
 
 Restart with `sudo systemctl restart cdi` after edits. Stop automatic answering with `sudo systemctl disable --now cdi`. The service removes its own interface and nft table. Do not run manual mode and the service together. If a separate firewall manager reloads its rules, check `sudo nft list table ip cdi_gateway` before using the gateway.
 
@@ -608,6 +618,8 @@ These observations describe the tested setup. They do not establish which other 
 The Raspberry Pi 3 B+ and RD02-D400 on `/dev/ttyACM0` established SLIP using the Aberdeen profile. The first logged IPv4 packet went to the original mail server at `194.130.212.34:110`. The player displayed the FrogFind homepage and logo. Usenet reading worked and Mixmin accepted a post to `misc.test` with status 240.
 
 The gateway was tested on the same hardware after upgrading and again after removing the obsolete credentials and sample site entries. The working configuration retained `[modem]`, `[mail]`, `[sites]` and `[news]`.
+
+The cleanup upgrade also worked on the existing Pi installation. It required no new TOML entries, database changes or disc extraction for a system already running the browser playtest.
 
 A later hardware check reported normal browsing with automatic Goto routing and hybrid links. The separate boundary test confirmed 158 characters passed and 159 were truncated. The diagnostic pages have since been removed.
 

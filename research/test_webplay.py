@@ -264,6 +264,57 @@ for(const level of data.levels){
 for(const id of Object.keys(enemyTypes))assert.ok(seen.has(id));
 """)
 
+    def test_face_states(self):
+        run_js(play_model() + """
+const assert=require('node:assert/strict');
+const p=blank();
+edit(p,'o8',null,[8,3],1);
+p.patrol=[[8,3],[8,5],[10,3],[8,3]];
+const bytes=exportMap(p).bytes,before=bytes.slice();
+const route={face:p.patrol},sounds=[];
+const moving=new MazeRun(p,bytes,route),face=moving.sprites[0];
+function ticks(g,n){for(let i=0;i<n;i++)g.tick(1/12,new Set());}
+ticks(moving,1);
+assert.deepEqual([face.x,face.y],[8,3]);
+ticks(moving,1);
+assert.deepEqual([face.x,face.y],[8,3.125]);
+moving.hit(face,10);ticks(moving,15);
+assert.deepEqual([face.x,face.y],[8,5]);
+ticks(moving,16);
+assert.deepEqual([face.x,face.y],[10,3]);
+ticks(moving,16);
+assert.deepEqual([face.x,face.y],[8,3]);
+data.players=[{id:'owner',face:'Paul'}];
+const g=new MazeRun(p,bytes,route,{stationary:true,owner_id:'owner'},id=>sounds.push(id));
+const target=g.sprites[0];
+ticks(g,10);
+assert.deepEqual([target.x,target.y,g.face],[8,3,'Paul']);
+g.x=7.5;ticks(g,1);
+assert.equal(g.health,70);assert.equal(g.enemies.pushTicks,5);
+ticks(g,1);assert.ok(g.x<7.5);
+g.x=5;g.hit(target,100);ticks(g,1);
+assert.equal(target.ai[0x6b],2);assert.equal(sounds.at(-1),45);
+g.x=7.5;g.enemies.pushTicks=0;ticks(g,1);
+assert.equal(g.health,40);g.x=5;
+for(let i=1;i<=8;i++){
+  assert.equal(target.ai[12],i);assert.equal(g.face,'Paul');ticks(g,3);
+}
+assert.equal(g.face,'Chris');assert.equal(g.outcome,'');
+g.setChallenger('Paul');assert.equal(g.face,'Paul');
+g.setChallenger('');assert.equal(g.face,'Chris');
+for(let i=8;i>=1;i--){
+  ticks(g,3);assert.equal(target.ai[12],i);assert.equal(g.outcome,'');
+}
+ticks(g,3);assert.equal(g.outcome,'Below target');
+assert.equal(g.replay,0);
+assert.equal(g.enemies.faceFrames.length,52);
+assert.ok(g.enemies.faceFrames.at(-1).captured);
+assert.equal(g.enemies.faceFrames.at(-1).cycle,1);
+assert.deepEqual(bytes,before);
+const fallback=new MazeRun(p,bytes,{});
+ticks(fallback,25);assert.equal(fallback.sprites[0].y,3);
+""")
+
     def test_playtest(self):
         model = play_model()
         lane = (ROOT / 'research/victory.js').read_text().split('console.log')[0]
@@ -283,7 +334,11 @@ assert.equal(g.sprites.find(o=>o.id===8).y,32);
 g.fire();
 assert.equal(g.outcome,'');
 assert.equal(g.sprites.find(o=>o.id===8).hp,90);
-for(let i=0;i<100;i++)g.tick(1/60,new Set(['Space']));
+for(let i=0;i<90;i++)g.tick(1/60,new Set(['Space']));
+assert.equal(g.outcome,'');
+assert.equal(g.face,'Chris');
+for(let i=0;i<270;i++)g.tick(1/60,new Set());
+assert.equal(g.face,'Paul');
 assert.equal(g.outcome,'Target reached');
 assert.deepEqual(g.ammo,[40,0,0]);
 const supplies=blank();
@@ -301,6 +356,7 @@ assert.equal(early.sprites.find(o=>o.x===25).hp,10);
 assert.equal(early.outcome,'');
 early.x=40;
 for(let i=0;i<120;i++)early.tick(1/60,new Set(['Space']));
+for(let i=0;i<270;i++)early.tick(1/60,new Set());
 assert.equal(early.outcome,'Below target');
 const moving=new MazeRun(maze,result.bytes,route);
 for(let i=0;i<100;i++)moving.tick(1/60,new Set(['KeyA']));

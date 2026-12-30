@@ -4,12 +4,13 @@ const PLAY_HZ=12;
 // Health indices into the league launch parameter row.
 const healthIndex={3001:3,3006:7,9:5,16:20,3004:9,3002:11,58:14,3005:17,8:23,2013:0,2023:1};
 class MazeRun {
-  constructor(project,bytes,routes,slot,sound=()=>{}){
+  constructor(project,bytes,routes,slot,sound=()=>{},challenger){
     this.sound=sound;
     this.enemies=new EnemyAI(this);
     this.bytes=bytes;
-    this.face=data.players?.find(p=>p.id===slot?.owner_id)?.face||'Chris';
-    this.target=slot?.power||100;
+    this.ownerFace=data.players?.find(p=>p.id===slot?.owner_id)?.face||'Chris';
+    this.setChallenger(challenger);
+    this.target=Math.max(100,slot?.power||0);
     this.textures=bytes.slice(TEX,SECTOR);
     this.open=new Set();
     this.keys=new Set();
@@ -30,28 +31,18 @@ class MazeRun {
         this.x=x/64;this.y=y/64;this.angle=(facing-1)*Math.PI/4;
         continue;
       }
-      const route=id===8&&!slot?.stationary?routes.face:null;
-      // Trace individual grid steps to handle routes with an entry leg.
-      const track=[];
-      if(route?.length){
-        let [a,b]=route[0];
-        track.push([a,b]);
-        for(const [u,v] of route.slice(1)){
-          const count=Math.max(Math.abs(u-a),Math.abs(v-b));
-          for(let j=0;j<count;j++){
-            a+=Math.sign(u-a);b+=Math.sign(v-b);track.push([a,b]);
-          }
-        }
-      }
-      const end=track.at(-1);
-      const loop=track.length?track.findIndex(p=>samePoint(p,end)):0;
-      const hp=leagueStats[healthIndex[id]]||0;
-      this.sprites.push({id,hp,angle:(facing-1)*Math.PI/4,x:x/64,y:y/64,track,loop,leg:0,dist:0,
-        hostile:Object.hasOwn(data.groups['Enemies and hazards'],id)});
-      if(enemyTypes[id])bindEnemy(this.sprites.at(-1),obj[4]);
+      const o={id,hp:leagueStats[healthIndex[id]]||0,angle:(facing-1)*Math.PI/4,x:x/64,y:y/64,
+        hostile:Object.hasOwn(data.groups['Enemies and hazards'],id)};
+      this.sprites.push(o);
+      if(id===8)bindFace(o,slot?.stationary?null:routes.face);
+      else if(enemyTypes[id])bindEnemy(o,obj[4]);
     }
     this.hasFace=this.sprites.some(o=>o.id===8);
     this.say(this.hasFace?'Collect power, then shoot the face':'Explore mode · No face placed');
+  }
+  setChallenger(portrait){
+    this.challenger=portrait||(this.ownerFace==='Chris'?'Paul':'Chris');
+    this.face=this.enemies.captured?this.challenger:this.ownerFace;
   }
   say(text){this.message=text;this.messageUntil=this.time+2;}
   // State 2 is a conditional movement sample controlled by a switch number.
@@ -145,18 +136,16 @@ class MazeRun {
     o.hitUntil=this.time+.12;
     if(o.ai)o.ai[0x77]=amount===10?2:6;
     if(o.hp){
-      if(o.id===8)this.sound(41);
       this.say(labels['o'+o.id]+' · '+o.hp+' HP');
       return;
     }
-    if(o.ai){o.ai[11]=0;return;}
-    o.gone=true;
-    if(o.id===8){
-      this.sound(45);
-      if(!this.outcome)this.outcome=this.power>=this.target?'Target reached':'Below target';
-    }else{
-      this.sound(9);this.say(labels['o'+o.id]+' cleared');
+    if(o.ai){
+      o.ai[11]=0;
+      if(o.id===8)this.say('Face defeated · Stand clear');
+      return;
     }
+    o.gone=true;
+    this.sound(9);this.say(labels['o'+o.id]+' cleared');
   }
   blast(center,kind){
     // Mine, grenade and missile damage rows from miscdata.rtf, launch index 0.
@@ -241,17 +230,6 @@ class MazeRun {
       return true;
     });
   }
-  advance(o,dt){
-    if(o.track.length<2)return;
-    o.dist+=dt*data.patrolSteps[o.id]*PLAY_HZ/64;
-    while(o.dist>=1){
-      o.dist--;
-      if(++o.leg===o.track.length-1)o.leg=o.loop;
-    }
-    const a=o.track[o.leg],b=o.track[o.leg+1]||a;
-    o.angle=Math.atan2(b[1]-a[1],b[0]-a[0]);
-    o.x=a[0]+(b[0]-a[0])*o.dist;o.y=a[1]+(b[1]-a[1])*o.dist;
-  }
   tick(dt,keys){
     if(this.outcome)return;
     this.time+=dt;
@@ -268,12 +246,6 @@ class MazeRun {
     if(this.outcome)return;
     for(const o of this.sprites){
       if(o.gone||o.ai)continue;
-      this.advance(o,dt);
-      if(o.id===8){
-        if(!this.hurt&&this.near(this,o,.5)&&this.clear(this,o))this.hurtPlayer(leagueStats[24]);
-        if(this.outcome)return;
-        continue;
-      }
       if(!this.near(this,o,1.5)||!this.clear(this,o))continue;
       o.gone=true;
       if(o.id===2013)this.power+=10;

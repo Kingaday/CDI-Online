@@ -255,7 +255,7 @@ Choose **▶ Playtest** to explore the current design, including unsaved edits. 
 | Space | Shoot at the crosshair |
 | M, P, R, Esc | Toggle overhead map, pause or resume, restart, return to editor |
 
-Press **G** or click **Use schematic** / **Use original** to switch graphics without restarting. The footer shows the current style. **Issue 02 graphics** includes original wall textures, enemies, smileys, keys, ammunition, medikits and portraits. The face is the current maze owner's portrait. Drafts use Chris. If the switch or cockpit is missing, rerun [extraction](#ram-raid-downloads) on your computer, upgrade with the resulting `ramraid-data/graphics.json` and reload the editor.
+Press **G** or click **Use schematic** / **Use original** to switch graphics without restarting. The footer shows the current style. **Issue 02 graphics** includes original wall textures, enemies, smileys, keys, ammunition, medikits and portraits. The face starts with the maze owner's portrait. Drafts use Chris. **Challenger · Auto** selects the other portrait for the playtest. Choose Chris or Paul to override it locally. If the switch or cockpit is missing, rerun [extraction](#ram-raid-downloads) on your computer, upgrade with the resulting `ramraid-data/graphics.json` and reload the editor.
 
 **Original cockpit** — The 4:3 view shows health and power on the left, then weapon, ammunition and collected keys on the right. The target and coordinates appear below the preview. Switch weapons with **1** (gun), **2** (grenades) and **3** (missiles). The gun starts with 50 rounds. Pickups add 20 rounds, 3 grenades or 10 missiles. Each shot consumes one unit. An empty weapon clicks and shows a warning. Switch weapons or find a pickup to continue firing.
 
@@ -271,7 +271,9 @@ Keep clear of explosions. Both weapons can hurt you within four tiles. Medikit p
 
 If controls are missing, rerun extraction and upgrade with `effects.json` and `track0.mp3` through `track6.mp3` in `pi/ramraid-data/`. The browser fetches these files through the editor on your LAN.
 
-Try **Victory Lane** with its stationary face. Walk straight through the 16 yellow smileys until power reads 160. Stop near X = 40 and hold **Space** on the face. Expect ten gun hits, 40 rounds left and **Target reached**. Avoid firing down the lane before collecting the smileys. Existing mazes use their saved target and face setting. Drafts use 100 power and a moving face when a route is available. You can also explore a draft without a face.
+Try **Victory Lane** with its stationary face. Walk straight through the 16 yellow smileys until power reads 160. Stop near X = 40 and fire ten gun hits at the face. Release **Space** when the face is defeated to avoid wasting ammunition. Wait for the portrait to change and the result screen to show **Target reached**. Avoid firing down the lane before collecting the smileys. Existing mazes use their saved target and face setting. Drafts use 100 power and a moving face when a route is available. You can also explore a draft without a face.
+
+**Face behaviour** — A moving face follows the patrol even when hit. A stationary face can still hurt you. Within half a tile on each axis it can inflict 30 damage and push you away. Stay clear during the roughly four-second portrait change, even after the last shot. The game checks contact throughout that sequence. You can still move and collect power. The preview compares your final power with the maze target and replays the change in close-up. The replay is harmless. Press **R** to try again.
 
 **Doors and switches** — Move within one tile of the centre of a switch on both axes. The **E** prompt appears even if the switch is behind you. Press **E** once. Press **M** to check the passage on the map. Amber means closed and green means open.
 

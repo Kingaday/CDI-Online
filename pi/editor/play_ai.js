@@ -9,7 +9,7 @@ const heading=angle=>Math.round(angle*turnUnits+1920)%1920;
 function bindEnemy(o,flags){
   const b=o.ai=new Uint8Array(128);
   const w=o.words=new DataView(b.buffer);
-  w.setUint16(0,0x100+enemyTypes[o.id]);
+  w.setUint16(0,o.id===8?0x10b:0x100+enemyTypes[o.id]);
   w.setUint16(6,1+Math.round(o.angle*4/Math.PI)%8);
   w.setUint16(0x70,heading(o.angle));
   w.setUint16(0x7a,o.x*64);w.setUint16(0x7c,o.y*64);
@@ -17,6 +17,19 @@ function bindEnemy(o,flags){
   w.setUint16(2,o.x*64);w.setUint16(4,o.y*64);
   b[0x69]=flags&8;b[0x6a]=b[0x6d]=o.hp;
   b[12]=1;
+}
+
+// The Pi returns corners from the actual download route, including any
+// automatic turns absent from the draft. Keep these local to the face.
+function bindFace(o,route){
+  o.turns=new Map();
+  for(let i=1;i<(route?.length||0);i++){
+    const [x,y]=route[i-1],[u,v]=route[i];
+    const dir=headingSteps.findIndex(([a,b])=>a===Math.sign(u-x)&&b===Math.sign(v-y));
+    if(i===1)o.angle=(dir-1)*Math.PI/4;
+    o.turns.set(y*64+x,dir);
+  }
+  bindEnemy(o,0);
 }
 
 // Entry at the per-sprite dispatch. The outer loop, linked list and delay
@@ -99,6 +112,7 @@ class EnemyAI {
     this.clock=0;
     this.pending=0;
     this.pushTicks=0;
+    this.faceFrames=[];
   }
   tick(dt){
     this.pending+=dt*PLAY_HZ;
@@ -110,6 +124,8 @@ class EnemyAI {
       for(let i=sprites.length-1;i>=0;i--){
         const o=sprites[i];
         if(!o.ai||o.gone)continue;
+        // Record the two defeat states at the AI clock, including delay ticks.
+        if(o.id===8&&o.ai[0x6b]>=2)this.faceFrames.push({cycle:o.ai[12],captured:this.captured});
         if(o.ai[11]){o.ai[11]--;continue;}
         o.ai[0x6a]=o.hp;
         runEnemy(this.code,o,this.shared,(slot,a,b)=>this.call(o,slot,a,b));
@@ -117,6 +133,10 @@ class EnemyAI {
           o.hp=o.ai[0x6a];
           o.x=o.words.getUint16(2)/64;o.y=o.words.getUint16(4)/64;
           o.angle=o.words.getUint16(0x70)/turnUnits;
+        }
+        if(this.shared[0x84]&&!this.game.outcome){
+          this.game.replay=0;
+          this.game.outcome=this.game.power>=this.game.target?'Target reached':'Below target';
         }
         if(this.game.outcome)return;
       }
@@ -173,7 +193,7 @@ class EnemyAI {
     }
     if(type===0x109||type===0x207){
       o.id=type===0x109?2013:2007;o.hp=type===0x109?20:0;
-      o.ai=null;o.hostile=false;o.track=[];
+      o.ai=null;o.hostile=false;
       return;
     }
     o.words.setUint16(0,type);
@@ -195,6 +215,7 @@ class EnemyAI {
       case 0x14:g.hurtPlayer(leagueStats[a]);break;
       case 0x18:return !(this.clock&1);
       case 0x1c:{
+        if(o.id===8&&!o.turns.size)break; // Stationary download has a zero step.
         const dir=w.getUint16(6)-1;
         if(dir>=0&&dir<8){
           const angle=dir*Math.PI/4;
@@ -206,7 +227,8 @@ class EnemyAI {
       case 0x20:{
         s[0x30]=0;
         if(!Number.isInteger(o.x)||!Number.isInteger(o.y))break;
-        const turn=g.bytes[NAV+o.y*64+o.x];
+        const cell=o.y*64+o.x;
+        const turn=o.turns?.get(cell)??g.bytes[NAV+cell];
         if(!turn)break;
         r[0x6e]=turn&0xf0;
         if(!r[0x6e]||(turn&a)){
@@ -244,6 +266,7 @@ class EnemyAI {
         break;
       }
       case 0x70:this.change(o,a);break;
+      case 0x80:this.captured=true;g.face=g.challenger;break; // Rebuild portrait from the second face buffer.
       default:throw Error('Unsupported CAI callback '+slot.toString(16));
     }
   }

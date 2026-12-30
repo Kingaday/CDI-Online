@@ -406,6 +406,35 @@ Following the report link at 12:14:23 produced `RAM RAID report /cgi-bin/gamend.
 The player saw 160 on the report page. The journal omits the rating
 and raw query. This standalone test did not create a league entry.
 
+### Face contact and capture in the browser
+
+The preview runs the four states dispatched at `level02.cai 0x218a`.
+The first tick initialises the sprite. Each active tick resets the cycle
+counter, checks health, tests contact, compares current and previous health,
+then advances and reads turns. A nonfatal change triggers effect 41. The
+face continues its route. The stationary option sets the effective step
+to zero and leaves the other checks active.
+
+At `0x1f6c`, `0x1fe0` and `0x20b6`, slot 8 checks a range of 32 units
+on both axes. Contact requests sound 9, a five-tick push and damage
+index 24 (30 at league settings). These checks continue in both defeat
+states. At zero health, effect 45 precedes cycles 1 through 8. The call
+through slot `0x80` at `0x2066` uses the second face buffer
+(`cdi_game 0x422de`, received at `0x42c06`). Cycles 8 through 1 follow,
+then the module sets the end flag. Each animation step sets a delay of
+two skipped ticks. In the preview the portrait switches on tick 26 and
+the flag is set on tick 53, counting the first zero-health check as tick 1.
+The league target is evaluated separately from this flag.
+
+The face builder at `0x73a4` copies 32-byte columns into intermediate
+64-row buffers at offsets 4, 8, 12, 16, 20 and 24. The browser approximates
+their projection and the narrow eighth pose. VictoryCam at `0x41c6` sets
+up a separate zero-health face, restores the first portrait at `0x4292`
+and runs the AI again at `0x43ae`. The browser replays the recorded poses
+in a local result view. Exact scale, timing and camera presentation still
+need comparison on the CD-i. No challenger is authenticated in a playtest,
+so the default challenger uses the other portrait.
+
 ### Moving face routes
 
 The live face calls the step routine at `0x1fa6`, then calls the callback at
@@ -635,7 +664,7 @@ The league keeps launch character 38 at 0. The game selects a 32-byte row at `mi
 
 The AI callback table starts at `cdi_game 0x1c84`. Slot 0x14 applies player damage using the parameter index passed to `0x4147e`. Slot 0x38 applies area damage at `0x41974` using an axis-aligned range and sector visibility. One tile spans 64 units. The grenade states at `level02.cai 0xb7e–0xd9e` use a 25-tick fuse, damage index 27 (80), sprite range 512 and player range 256. Missile states at `0xda2–0xf2f` check for walls and nearby sprites, then switch to 0x404. The explosion at `0x20e` uses damage index 26 (40), sprite range 96 and player range 256. Mines use 0x405 with index 4 (20) and sprite range 96. Movement at `cdi_game 0x41604` tests successive substeps and reflects direction on blocked axes. The medikit routine at `0x42198` adds 30 and caps health at 100. A skull at insufficient power takes damage index 2 (10) at `0x42242`.
 
-**Browser enemy decisions.** The editor verifies the SHA-256 digest of the local Issue 02 `level02.cai` before embedding it in the authenticated page. The preview interprets the 68000 subset used by the eight class 1 enemy types, their intermediate forms and class 3 death states. Dispatch starts at `0x3a`. The browser handles the sprite list, delay byte at `0x0b` and previous health update at `0x0a` in the instruction stream. Each sprite gets 128 bytes and a budget of 512 instructions per tick. The face, player weapons, projectile flight and pickup collection still use the separate preview model.
+**Browser enemy decisions.** The editor verifies the SHA-256 digest of the local Issue 02 `level02.cai` before embedding it in the authenticated page. The preview interprets the 68000 subset used by the eight class 1 enemy types, their intermediate forms, class 3 death states and the face. Dispatch starts at `0x3a`. The browser handles the sprite list, delay byte at `0x0b` and previous health update at `0x0a` in the instruction stream. Each sprite gets 128 bytes and a budget of 512 instructions per tick. Player weapons, projectile flight and pickup collection still use the separate preview model.
 
 | Sprite offset | Observed use |
 |---|---|

@@ -113,7 +113,7 @@ function wallTile(kind){
     }
   });
 }
-function spriteTile(o){
+function spriteTile(o,portrait){
   return playTexture(c=>{
     const id=o.id,face=id===8;
     if(id==='blast'||o.ticks!==undefined){
@@ -123,7 +123,7 @@ function spriteTile(o){
       return;
     }
     c.lineWidth=4;c.strokeStyle='#071423';
-    c.fillStyle=face?'#63ffcf':o.hostile?'#ff687b':id===2013?'#ffe16a':colours['o'+id];
+    c.fillStyle=face?(portrait==='Paul'?'#ffbf57':'#63ffcf'):o.hostile?'#ff687b':id===2013?'#ffe16a':colours['o'+id];
     if(o.hostile){
       c.fillRect(1,21,62,19);c.strokeRect(2,21,60,19);
       c.fillRect(10,9,44,46);c.strokeRect(10,9,44,46);
@@ -152,6 +152,27 @@ function playView(screen){
   function text(s,x,y,col='#efffff',size=14,align='center'){
     c.fillStyle=col;c.textAlign=align;c.font='bold '+size+'px monospace';c.fillText(s,x,y);
   }
+  function sprite(g,o,art){
+    const tile=art?.sprite(g,o);
+    if(tile)return tile;
+    const key=o.id===8?g.face:o.id;
+    if(!sprites.has(key))sprites.set(key,spriteTile(o,g.face));
+    return sprites.get(key);
+  }
+  // VictoryCam runs the same face states again. Replay the recorded cycles
+  // without a second round of damage or a change to the result.
+  function victory(g,art,height){
+    const {cycle,captured}=g.enemies.faceFrames[Math.floor(g.replay)];
+    const face=captured?g.challenger:g.ownerFace;
+    const tile=sprite({face,x:1,y:0,time:0},{id:8,x:0,y:0,angle:0},art);
+    const mid=height/2,w=cycle===8?48:96;
+    c.fillStyle='#06101d';c.fillRect(0,0,640,height);
+    text(g.outcome,320,mid-135,'#80ffe1',24);
+    text('Power '+g.power+' / Target '+g.target,320,mid-109);
+    c.drawImage(tile,320-w/2,mid-88+(cycle-1)*12,w,96);
+    text((captured?'Challenger':'Owner')+' · '+face,320,mid+118,'#80ffe1',16);
+    text('R · Restart    Esc · Editor',320,mid+148);
+  }
   function world(g,art){
     const dx=Math.cos(g.angle),dy=Math.sin(g.angle);
     c.fillStyle=background;c.fillRect(0,0,640,360);
@@ -176,14 +197,13 @@ function playView(screen){
       const a=o.x-g.x,b=o.y-g.y,z=a*dx+b*dy;
       if(z<.08)continue;
       const scale=focal/z,big=o.hostile||o.id===8;
-      let tile=art?.sprite(g,o);
-      if(!tile){
-        if(!sprites.has(o.id))sprites.set(o.id,spriteTile(o));
-        tile=sprites.get(o.id);
-      }
+      const tile=sprite(g,o,art);
       const blast=o.id==='blast',grenade=o.id==='grenade',projectile=o.ticks!==undefined;
-      const size=scale*(blast?1.2:big ? .73 : .32),width=size*tile.width/tile.height;
-      const offset=grenade?(.26-.45*Math.sin(Math.min(1,o.age*1.6)*Math.PI)):
+      // Face cycles 2–7 have 32 rows in a 64-row column at offsets 4…24.
+      const cycle=o.id===8?o.ai[12]:0;
+      const size=scale*(cycle ? .5 : blast?1.2:big ? .73 : .32);
+      const width=cycle===8?size/2:size*tile.width/tile.height;
+      const offset=cycle?(cycle-1)/16:grenade?(.26-.45*Math.sin(Math.min(1,o.age*1.6)*Math.PI)):
         (big||projectile||blast?0:.28);
       const x=320+(b*dx-a*dy)*scale-width/2;
       if(x+width>0&&x<640)visible.push({tile,width,x,y:180+offset*scale-size/2,size,z,
@@ -241,6 +261,7 @@ function playView(screen){
       screen.height=height;
       c.imageSmoothingEnabled=false;
     }
+    if(g.replay!==undefined)return victory(g,art,height);
     if(cockpit){
       c.fillStyle='#030915';c.fillRect(0,0,640,480);
       c.save();c.translate(0,34);world(g,art);c.restore();
@@ -310,6 +331,10 @@ function playView(screen){
         run.outcome='Preview stopped · '+error.message;
       }
       draw();
+    }else if(run.replay<run.enemies.faceFrames.length-1){
+      const previous=Math.floor(run.replay);
+      run.replay=Math.min(run.replay+elapsed*PLAY_HZ,run.enemies.faceFrames.length-1);
+      if(Math.floor(run.replay)!==previous)draw();
     }
     frame=requestAnimationFrame(animate);
   }
@@ -331,7 +356,9 @@ function playView(screen){
       if(!project.objects.some(o=>o[0]===1))throw Error('Place a player start first.');
       audio=playAudio(data.audio);
       const routes=await request('/patrol','POST',bytes);
-      start=()=>new MazeRun(project,bytes,routes,slot,audio?.sound);
+      const portrait=$('play-portrait');
+      portrait.hidden=!project.objects.some(o=>o[0]===8);
+      start=()=>new MazeRun(project,bytes,routes,slot,audio?.sound,portrait.value);
       if(!render){
         const graphics=await request('/graphics','GET');
         disc=graphics?discArt(graphics):null;
@@ -345,6 +372,10 @@ function playView(screen){
       if(dialog.open)dialog.close();
       $('play-error').textContent=error.message;
     }finally{$('play').disabled=false;}
+  };
+  $('play-portrait').onchange=()=>{
+    run.setChallenger($('play-portrait').value);
+    screen.focus();draw();
   };
   $('play-reset').onclick=restart;
   $('play-map').onclick=toggleMap;

@@ -6,6 +6,12 @@ The disc runs its own 68000 network stack in `cdi_app`. The [Pi gateway](pi/ARCH
 
 The executable contains a conditional mail check, DNS setup, a timed ICMP echo request and several hang-up paths. The original disconnect remains unexplained. A missed ping alone has not been shown to trigger it. The Issue 01 footage and Issue 02 hardware tests are separate evidence.
 
+## Test equipment and scope
+
+The Aberdeen SLIP tests used a Raspberry Pi 3 B+ and a Dell/Lenovo RD02-D400 USB modem. RAM RAID was tested with an original Philips modem and a CD-i 450 with working saved memory. Model names in the logs identify the equipment used. Other models can work with the same interfaces. See the [hardware selection guide](README.md#1-connect-the-hardware) and [modem checks](pi/README.md#1-check-the-physical-link-first).
+
+Hardware observations below refer to the original player unless a section identifies the browser preview. A successful browser playtest checks the local simulation. It cannot verify dialling, redial timing or how the CD-i renders a new maze.
+
 ## Observing a call on the Pi
 
 Start with `sudo journalctl -fu cdi.service`. The service creates `cdi0` before dialing. For optional packet summaries, install tcpdump and run this in another Pi terminal while the service waits for a call.
@@ -406,6 +412,35 @@ Following the report link at 12:14:23 produced `RAM RAID report /cgi-bin/gamend.
 The player saw 160 on the report page. The journal omits the rating
 and raw query. This standalone test did not create a league entry.
 
+### Face contact and capture in the browser
+
+The preview runs the four states dispatched at `level02.cai 0x218a`.
+The first tick initialises the sprite. Each active tick resets the cycle
+counter, checks health, tests contact, compares current and previous health,
+then advances and reads turns. A nonfatal change triggers effect 41. The
+face continues its route. The stationary option sets the effective step
+to zero and leaves the other checks active.
+
+At `0x1f6c`, `0x1fe0` and `0x20b6`, slot 8 checks a range of 32 units
+on both axes. Contact requests sound 9, a five-tick push and damage
+index 24 (30 at league settings). These checks continue in both defeat
+states. At zero health, effect 45 precedes cycles 1 through 8. The call
+through slot `0x80` at `0x2066` uses the second face buffer
+(`cdi_game 0x422de`, received at `0x42c06`). Cycles 8 through 1 follow,
+then the module sets the end flag. Each animation step sets a delay of
+two skipped ticks. In the preview the portrait switches on tick 26 and
+the flag is set on tick 53, counting the first zero-health check as tick 1.
+The league target is evaluated separately from this flag.
+
+The face builder at `0x73a4` copies 32-byte columns into intermediate
+64-row buffers at offsets 4, 8, 12, 16, 20 and 24. The browser approximates
+their projection and the narrow eighth pose. VictoryCam at `0x41c6` sets
+up a separate zero-health face, restores the first portrait at `0x4292`
+and runs the AI again at `0x43ae`. The browser replays the recorded poses
+in a local result view. Exact scale, timing and camera presentation still
+need comparison on the CD-i. No challenger is authenticated in a playtest,
+so the default challenger uses the other portrait.
+
 ### Moving face routes
 
 The live face calls the step routine at `0x1fa6`, then calls the callback at
@@ -440,7 +475,7 @@ the following calls through slot `0x20` after forward movement.
 Bug, Boy and Girl check sprite byte `0x69` before advancing. The loader
 copies bit 3 from the placement mask. An explicit patrol clears this bit
 while retaining difficulty flags. No equivalent grid patrol was found for
-Mine or Virus. The preview traces unconditional turns. Other AI states can
+Mine or Virus. The editor overlay traces unconditional turns. Other AI states can
 interrupt movement or read flagged turns, including masks `0x10` for Surfer
 and `0x40` or `0x50` for Drone. Offline tests covered the six supported patrol types. A Digital Fortress
 test changed the Drone at (39,30) and kept the other traced routes unchanged.
@@ -500,10 +535,34 @@ words (`0x7c84–0x7cc0`). The first five give X, Y, type, number and wall textu
 index. All 30 switch positions match the centres of their corresponding wall
 segments, including multi-segment switches. The editor highlights those segments.
 
-The activation checks at `0x2512–0x2598` and opening routine at `0x2f64` identify
-1 as an ordinary wall control, 26 blue, 27 yellow, 28 red and 52 as requiring at least
-100 power. Type 51 changes the wall texture without checking keys or power.
-Its gameplay role is unconfirmed. Maps 000 and 005 have all three key colours.
+The loader prepends records to a linked list at `0x4134`. The use action at
+`0x24a8` calls `0x2efc`, which scans in reverse file order. Both absolute
+coordinate differences must be strictly below 64 native units (one tile).
+Facing and sight are irrelevant. The first match ends the search even if
+its state word at +14 is already set.
+
+The checks at `0x2512–0x2598` read key flags or compare current power with
+100. Failure plays effect 2. Success at `0x2f64` sets the state word to 1,
+updates texture slots and leaves keys and power intact.
+
+| Type | Requirement | Active control material | Passage side materials | Effect |
+|---|---|---|---|---|
+| 1 | None | 60 | 2 | 1 |
+| 26, 27, 28 | Blue, yellow, red key respectively | 60 | 2 | 1 |
+| 51 | None | 74 | No side slots | 54 |
+| 52 | 100 or more power | 78 | 2 | 1 |
+
+At `0x16bce–0x16c7c`, movement sample 2 uses the NavGrid byte as a
+switch number. A missing or inactive record blocks movement. Closed linked
+passages trigger effect 0 on collision. Type 51 skips that sound. On all
+seven type 51 controls the conditional samples straddle the wall itself.
+The other 23 controls release separate passage cells. Maps 000 and 005
+have all three key colours. The browser tests exercise all 30 records.
+
+The preview draws the actual wall edges and keeps the activated type 51
+texture visible as you walk through it. Collision and sight rays use the
+conditional cells. The precise rendering on hardware still needs checking.
+Repeated collision sounds are limited to twice per second in the preview.
 
 #### Create a maze
 
@@ -591,8 +650,66 @@ visibility generation, AI behaviour and padding semantics remain uncertain.
 Victory Lane and patrol variants loaded on hardware. Other custom layouts need individual testing. The editor exports uncompressed files. The Pi compresses them
 when preparing a game download.
 
-Run `python3 -m unittest research.test_native` from the repository root with
-the Issue 02 ISO and Node.js 18+ available. Tests compare all ten unedited
+**Browser audio.** In Issue 02, `level02.aud` contains 55 consecutive `SND` records at decimal offset 40358. The loader at `cdi_game 0x89ac` reads a big-endian count of 128-byte groups and the coding byte. The preview decodes mono 4-bit ADPCM at 18,900 Hz except effect 3 at 37,800 Hz. The gun uses effect 3 at `0x2264`. Switches use 1 or 54 at `0x2f86–0x2fc2`. The AI module calls through offset 0x0c with effects 35 and 36 for power pickups and 45 for the face. The browser simplifies other combat cues.
+
+The raw sectors of `music.rtf` carry five MPEG streams on channels 0–4. `music2.rtf` has two more. Audio sectors contain 2,304-byte MPEG packs starting at sector offset 24. They carry stereo 44.1 kHz MPEG Layer II audio. The private extractor converts them to MP3 for browser playback. Game 1–4 correspond to channels 1–4 in the first file. Extra 1–3 cover its channel 0 and the second file. Track selection and looping are preview choices.
+
+**Cockpit and weapons.** The 37 `PIC` records in `level02.tex` store width in four-byte words followed by height and row-major pixels. The playtest extracts records 0–20 and 36 using the sprite palette. The display writes at `cdi_game 0xb24–0xb86` position the borders at (0,1), (352,40), (0,214) and (0,40) on a 384-byte stride. Health, power, weapon icon and ammunition start at x = 44, 96, 248 and 278 on line 226 (`0x16912–0x16a8c`). The key writes at `0x421c8–0x4220c` use x = 316, 340 and 328 for red, blue and yellow. Gun fire alternates picture 36 between the two sides. Weapon modes 2 and 3 allocate class 4 subtypes 1 and 2, respectively, and print the grenade and missile launch messages (`0x22d6`, `0x234e`). Ammunition starts at 50/0/0 (`0x1dc6`), with pickup amounts from `0x42186`, `0x421b4` and `0x42248`. Empty weapons play effects 28, 26 or 30 and skip firing.
+
+#### Combat in the Issue 02 league preview
+
+The league keeps launch character 38 at 0. The game selects a 32-byte row at `miscdata.rtf + 0xd400` (base setup at `0x6ef2`). The object loader at `0x7982–0x7c72` takes starting health from that row. The gun selects class 1 sprites overlapping the centre strip at `0x3250` and subtracts 10 with saturation at `0x33a4`. Power tokens can absorb and be destroyed by shots. The counters at `0x2218–0x236e` and `0x290a` give two ticks between gunshots and eight for grenades and missiles.
+
+| Target | Health offset in row | Health | Gun hits |
+|---|---:|---:|---:|
+| Smiley, skull, mine | 0, 1, 3 | 20 | 2 |
+| Bug | 5 | 40 | 4 |
+| Drone, Virus, Girl, Boy, Surfer | 7, 9, 11, 14, 17 | 80 | 8 |
+| Face | 23 | 100 | 10 |
+| Crash | 20 | 250 | 25 |
+
+The AI callback table starts at `cdi_game 0x1c84`. Slot 0x14 applies player damage using the parameter index passed to `0x4147e`. Slot 0x38 applies area damage at `0x41974` using an axis-aligned range and sector visibility. One tile spans 64 units. The grenade states at `level02.cai 0xb7e–0xd9e` use a 25-tick fuse, damage index 27 (80), sprite range 512 and player range 256. Missile states at `0xda2–0xf2f` check for walls and nearby sprites, then switch to 0x404. The explosion at `0x20e` uses damage index 26 (40), sprite range 96 and player range 256. Mines use 0x405 with index 4 (20) and sprite range 96. Movement at `cdi_game 0x41604` tests successive substeps and reflects direction on blocked axes. The medikit routine at `0x42198` adds 30 and caps health at 100. A skull at insufficient power takes damage index 2 (10) at `0x42242`.
+
+**Browser enemy decisions.** The editor verifies the SHA-256 digest of the local Issue 02 `level02.cai` before embedding it in the authenticated page. The preview interprets the 68000 subset used by the eight class 1 enemy types, their intermediate forms, class 3 death states and the face. Dispatch starts at `0x3a`. The browser handles the sprite list, delay byte at `0x0b` and previous health update at `0x0a` in the instruction stream. Each sprite gets 128 bytes and a budget of 512 instructions per tick. Player weapons, projectile flight and pickup collection still use the separate preview model.
+
+| Sprite offset | Observed use |
+|---|---|
+| `0x00–07` | Class, subtype, position in 64ths of a tile and grid direction |
+| `0x0c` | One-based animation cycle |
+| `0x69–6d` | Placement flag, health, state, sequence step and previous health |
+| `0x70`, `0x78` | Heading and bearing to player, 1920 units per turn |
+
+The host table initialised at `cdi_game 0x1c84` links the module to the engine. Slot `0x04` checks the sector pair at `0x412be`. Slot `0x50` compares the target bearing with the facing direction at `0x41e1c` before a sight test. Slots `0x1c` and `0x20` move and read masked turns from the compiled NavGrid. Slot `0x40` creates four Virus children at `0x41b9c`. Slot `0x70` changes the sprite type at `0x4225c`. In isolated tests, Girl became a smiley and Boy dropped gun ammunition.
+
+Girl and Crash launch types `0x403` and `0x407` via slot `0x60` at `level02.cai 0x3128` and `0x23c2`. At `0x2430` Crash also checks sight and can request knockback and damage index 21 (40 points). Slot `0x10` selects a push direction at `cdi_game 0x41416`. The movement loop at `0x275a` consumes the counter.
+
+Browser assumptions include 12 ticks per second, clock parity for slot `0x18`, simplified rays, vector rounding, collisions, knockback and shared counters. Difficulty filtering and exact CD-i timing remain unverified. For comparison, use the same facing, route and distance on hardware and in the editor. Compare first contact, wind-up and recovery before testing multiple enemies.
+
+**Sky and floor.** The loader at `cdi_game 0x6db8–0x6e00` finds the `SKY` and `PLF` records in `level02.tex`. The sky data at `0x188` contains 20 rows of 2,080 palette indices. Each row repeats its first 160 pixels after 1,920. At `0xb582` the renderer rounds the heading down to an even offset and reads 160 pixels per row, advancing by 2,080 and drawing upwards from buffer row 41. The rows above use index 1.
+
+The line table at `0x9fdc–0xa16c` advances the source image every four lines from 72 to 251 and reverses direction at 252. The palette writer at `0xb27c` supplies 408 lines of five commands from `PLF` (data at `0xa40c`). Commands 0x81–0x85 update entries 1–5. No-ops retain the last colour. The visible sky base runs from #361050 to #481086. The floor sets all five entries alike, starting at #101010 and ending at #103610. The preview extends the last shade to a symmetric 90-row image. The canvas uses the recorded RGB values directly. Screen scaling and the colour response of a physical TV may differ.
+
+**Browser graphics.** The Issue 02 files `game/rtfs/level02.tex` and `level02.spr` both contain `TEX` and `SPR` records. The leading `PLT` and `PLS` palettes each contain 128 RGB triples. The preview mirrors 32 bright wall columns, each with 64 samples between guard bytes. It looks up the material using the wall edge's slot at offset `0x2000`. The two banks yield 29 material IDs. The mixed `level02.aud` bank adds four more at decimal offsets 1028, 20082, 22208 and 24334. These are passage materials 0 and 2 and activated switch materials 60 and 74. The editor uses a schematic fallback for missing materials, including 66.
+
+Four remaining pickup records are in `game/rtfs/level02.aud`. At decimal offsets 36366, 37364, 38362 and 39360, the class 2 subtypes 7, 3, 1 and 2 correspond to gun ammo (2007), missiles (2046), grenades (2048) and the medikit (2012). Each record contains one 16 × 32 frame. The extractor reads the graphics region before the first sound record.
+
+Sprite class and subtype come from the allocation branches above. The decoder reads six-byte frame headers with height and width shift, followed by column-major indices. The preview uses up to sixteen cycles with five viewing angles, treating 0 and 255 as transparent. It draws the owner's 32 × 32 face with the sprite palette. Enemy cycles come from the AI state. Other cycle timing, mirroring and lighting are approximations. The extracted `graphics.json` stays in the ignored private asset directory.
+
+### Browser controls and verification
+
+The keyboard response is a browser design choice. A tap turns 1° at the default 50%. After 100 ms the player turns continuously at the selected fraction of 2.35 radians per second. The preview checks this behaviour at 30, 60 and 120 simulation updates per second. The schematic view draws one crosshair. The original view approximates the yellow pointer above the gun using sprite palette entry 77. The eight directional pictures at indices 21–28 accompany the overhead position and heading calculation at `cdi_game 0x17106–0x1719a`.
+
+A Silicon Valley recording showed the viewport slipping down after a Drone died. A missing death-frame lookup interrupted the drawing pass before the 34-pixel cockpit translation was restored. The regression test shoots a distant Drone, checks the older graphics fallback and verifies that the drawing state is restored after an injected rendering error.
+
+Run these checks from the repository root with the Issue 02 ISO and Node.js 18+ available.
+
+```sh
+python3 -m unittest -v research.test_native research.test_webplay
+```
+
+The browser tests use the extracted data and a simulated Canvas. They cover Victory Lane, face capture, enemy states, all 30 disc switches, combat, keyboard precision, graphics and audio decoding. Rendering and timing still need side-by-side comparison with the CD-i.
+
+The compiler tests compare all ten unedited
 exports with their source bytes and independently force a rebuild, comparing
 collision samples at x and y 5 through 250 inclusive. They also verify
 conditional switch numbers, object edits, a custom passage, invalid input and

@@ -39,6 +39,23 @@ class EditorAPI:
 
 
 class EditorTests(EditorAPI, unittest.TestCase):
+    def test_preview_audio(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.lib = SimpleNamespace(source=Path(tmp))
+            self.assertEqual(self.api('GET', '/audio/track1.mp3')[0], 404)
+            for name in ('effects.json', 'track1.mp3'):
+                (Path(tmp)/name).write_bytes(b'test')
+                self.assertEqual(self.api('GET', '/audio/'+name), (200, b'test'))
+            for name in ('../graphics.json', 'track7.mp3', 'level02.cai'):
+                self.assertNotEqual(self.api('GET', '/audio/'+name)[0], 200)
+
+    def test_graphics(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.lib = SimpleNamespace(source=Path(tmp))
+            self.assertEqual(self.api('GET', '/graphics'), (200, b'null'))
+            (Path(tmp)/'graphics.json').write_bytes(b'{"walls":{}}')
+            self.assertEqual(self.api('GET', '/graphics'), (200, b'{"walls":{}}'))
+
     def test_lan(self):
         self.lib = SimpleNamespace(page=lambda: b'editor', slots={})
         lan = dict(address='10.0.9.126/24', host='10.0.9.126:8765',
@@ -46,6 +63,8 @@ class EditorTests(EditorAPI, unittest.TestCase):
         for method in ('GET','POST','PUT','DELETE'):
             self.assertEqual(self.api(method,'/',**lan)[0],401)
         self.assertEqual(self.api('GET','/',auth='Basic wrong',**lan)[0],401)
+        for path in ('/graphics', '/audio/track1.mp3', '/audio/effects.json'):
+            self.assertEqual(self.api('GET',path,**lan)[0],401)
         lan['auth'] = 'Basic ZWRpdG9yOnRlc3Q='
         self.assertEqual(self.api('GET','/',**lan),(200,b'editor'))
         self.assertEqual(self.api('PUT','/slots/101',**lan)[0],400)

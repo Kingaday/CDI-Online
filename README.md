@@ -1,6 +1,6 @@
 # CD-i Online Pi
 
-Use a Raspberry Pi to answer your Philips CD-i modem and bring **CD-Online Issue 02** back online. The Pi provides web browsing through FrogFind, Usenet, optional email and a local RAM RAID league. The CD-i runs the original disc unchanged.
+Use a Raspberry Pi to answer your Philips CD-i modem and bring **CD-Online Issue 02** back online. The Pi provides web browsing through FrogFind, Usenet, optional email and a local RAM RAID league. The CD-i runs the original disc unchanged. You can also [edit and playtest RAM RAID mazes](#edit-league-maps-on-your-computer) in a modern browser on your home network.
 
 **First installation** · [Hardware](#1-connect-the-hardware) → [Pi setup](#2-prepare-the-raspberry-pi) → [Files](#3-prepare-the-files-on-your-computer) → [Install](#4-copy-and-install) → [First call](#5-make-your-first-call)
 
@@ -8,22 +8,24 @@ Use a Raspberry Pi to answer your Philips CD-i modem and bring **CD-Online Issue
 
 ## 1. Connect the hardware
 
-| What you need | Tested setup |
+**Tested hardware** — The working setup used a Raspberry Pi 3 B+, a Dell/Lenovo RD02-D400 USB voice modem, an original Philips CD-i modem and a Philips CD-i 450 for RAM RAID. These are examples. Other Pi models, modems and CD-i players can work if they meet the requirements below. Individual combinations may need different drivers or modem settings.
+
+| Component | What to check |
 |---|---|
-| Player | Philips CD-i (RAM RAID tested on a CD-i 450), display, controller and **CD-Online Issue 02 – The Internet Game Issue** (DVC edition). Check that the player runs the disc and saves settings. |
-| CD-i side | Original Philips CD-i modem and its connection cable |
-| Telephone link | RJ11 phone cables and a line voltage inducer for a private two-modem connection |
-| Pi side | Raspberry Pi 3 B+, 5 V / 2.5 A micro-USB supply, microSD card and USB voice modem (tested with Dell/Lenovo **RD02-D400**) |
-| Home network | Ethernet or Wi-Fi with Internet access, plus a computer with a card reader, terminal, SSH and SCP |
+| CD-i player | Runs **CD-Online Issue 02 – The Internet Game Issue** (DVC edition) and can dial through a compatible modem. Use the right modem cable for the player, a display and a controller. Check that Internet settings survive a restart. |
+| Raspberry Pi | Runs Raspberry Pi OS with Python 3.11+, has a free USB port and connects to your network. Use storage and a power supply suitable for your model. |
+| Pi-side modem | Linux exposes a serial port and the modem can answer data calls. The default direct connection also needs voice transmission and DTMF digit detection. [Check modem compatibility](pi/README.md#1-check-the-physical-link-first) before buying. |
+| Telephone link | For the direct connection shown here, use RJ11 cables and a line voltage inducer. An isolated analog PBX with ringing uses a different answer mode. |
+| Setup computer | Card reader, terminal, SSH and SCP. Use a modern browser for the editor. Internet access on the Pi is needed for installation and external services. |
 
 With the equipment powered off, connect the two modems as shown.
 
 ```text
-CD-i player ── Philips CD-i modem
+CD-i player ── Compatible CD-i modem
                       │ phone cable
                Line voltage inducer
                       │ phone cable
-              RD02-D400 USB modem ── Raspberry Pi ── Home router
+              USB voice modem ── Raspberry Pi ── Home router
 ```
 
 **Keep this phone line isolated.** Never connect the powered loop to a wall phone socket or another powered port. The Pi generates the dial tone. Anyone who can dial in can use enabled services, including sending mail, deleting messages and posting publicly.
@@ -34,7 +36,7 @@ The [DreamPi hardware guide](https://dreamcastlive.net/dreampi-tutorial/) illust
 
 **On your computer**
 
-1. Use [Raspberry Pi Imager](https://www.raspberrypi.com/software/) to write **Raspberry Pi OS Lite (64-bit)** to a spare microSD card. Use an OS with Python 3.11 or newer. Writing the image erases the selected card.
+1. Use [Raspberry Pi Imager](https://www.raspberrypi.com/software/) to write **Raspberry Pi OS Lite (64-bit)** to a spare microSD card if your model supports that image. Otherwise choose a compatible Raspberry Pi OS Lite image. Use an OS with Python 3.11 or newer. Writing the image erases the selected card.
 2. Choose a hostname such as `cdi-pi`, create a login, enable SSH and configure Wi-Fi if needed. Leave the username `cdi` available for the installer.
 3. Insert the card, connect Ethernet if using it and power on the Pi. Find its IPv4 address in your router's device list.
 
@@ -46,13 +48,13 @@ On the [project page](https://github.com/Kingaday/CDI-Online-Pi), choose **Code 
 
 **For web, news and email only**, skip to [step 4](#4-copy-and-install). You can add RAM RAID later.
 
-**For RAM RAID and the maze editor**, put one raw Issue 02 image beside this README. Its filename must start with `CD-Online - Issue 02` and end in `.iso`. Install Python 3.9+ and Node.js 18+ on the computer doing the extraction. Run this from the project root.
+**For RAM RAID and the maze editor**, put one raw Issue 02 image beside this README. Its filename must start with `CD-Online - Issue 02` and end in `.iso`. Install Python 3.9+ and Node.js 18+ on the computer doing the extraction. For browser music, also install FFmpeg with libmp3lame on that computer (on macOS, `brew install ffmpeg`). Effects work without FFmpeg. Run this from the project root.
 
 ```sh
 python3 -m research.extract_ramraid
 ```
 
-Windows users can substitute `py -3` for `python3`. The script puts ten disc maps, two faces and the AI file in **`pi/ramraid-data/`**. It also builds **`victory.map`**, an easy league maze with a stationary target. Check for `level000.map` through `level009.map` and `victory.map`. Keep the files private. Only the `pi/` folder goes to the Pi. The Pi itself needs no Node.js installation.
+Windows users can substitute `py -3` for `python3`. The script puts ten disc maps, two faces, the AI file and browser artwork (`graphics.json`) in **`pi/ramraid-data/`**. It also creates `effects.json`, optional `track0.mp3` through `track6.mp3` and **`victory.map`**, an easy league maze with a stationary target. Check for `level000.map` through `level009.map` and `victory.map`. Keep the files private. Only the `pi/` folder goes to the Pi. The Pi itself needs no Node.js installation.
 
 ## 4. Copy and install
 
@@ -154,6 +156,14 @@ sudo cat /etc/cdi-editor.password
 
 From a browser on the same trusted network, open `http://10.0.9.126:8765/` using your Pi's address. Sign in as **`editor`**. HTTP is unencrypted. Keep this port off the Internet.
 
+**Playtest before publishing**
+
+1. Open a maze or draft and click **▶ Playtest**. The browser uses your unsaved edits. You can leave the CD-i switched off.
+2. Walk with **W/S**, turn with **←/→** and fire with **Space**. Tap an arrow for a small correction. Set **Turn speed** to 25% for half-degree taps. Press **E** near a switch and **M** to check passages and enemy positions.
+3. Press **G** to switch between the original graphics and the schematic view. Adjust effects and music below the preview when available.
+4. For a first run, try **Victory Lane**. Collect all 16 smileys, stop near X = 40 and shoot the face ten times. Stand clear during the portrait change. The replay shows the result without transferring ownership or saving scores.
+5. Press **R** to restart or **Esc** to return to your edits. See [all controls and simulation limits](pi/README.md#browser-playtest).
+
 **Try the patrol editor** — Open **Digital Fortress** and select **Drone · 39, 30** under **Patrols**. Choose **Find selected** to zoom to the Drone. The gold arrows show its route. Turn off **Show all** to hide the other paths. [Draw and test a custom route](pi/README.md#face-and-enemy-patrols)
 
 **Add a new maze**
@@ -177,7 +187,9 @@ For a quick demo, open **Victory Lane** in the league list. Choose **Add as new 
 
 **First upgrade to unique ownership** — If several players have the same maze, the latest winner keeps it. Without a winner, an existing human owner takes priority over a computer. The Pi retires extra copies and recalculates power. Keep the automatic backup for [rollback](pi/README.md#rollback).
 
-Finish the CD-i call and save any editor changes. Use `upgrade.sh` for the gateway, mail, news, RAM RAID and the LAN editor. The script keeps your settings, league, published maps and editor password. If your Pi already has all the game files including `victory.map`, you can skip extraction. To add them, follow [step 3](#3-prepare-the-files-on-your-computer) first.
+Finish the CD-i call and save any editor changes. Use `upgrade.sh` for the gateway, mail, news, RAM RAID and the LAN editor. The script keeps your settings, league, published maps and editor password. If you already have the assets you want, you can skip extraction.
+
+**Upgrading from the editor without Playtest?** Repeat [step 3](#3-prepare-the-files-on-your-computer) with your Issue 02 image before copying `pi/` to get the cockpit, skyline, animations, effects and optional music. An existing editor with maps and AI can run in schematic mode without the extra artwork.
 
 **On your computer**, run these commands from the project root. Replace the login and IP address with yours. Each transfer uses a new directory so old source files cannot get mixed in.
 

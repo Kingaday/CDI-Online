@@ -1,18 +1,20 @@
-# CD-Online Issue 02 on a Raspberry Pi 3 B+
+# CD-Online Issue 02 on a Raspberry Pi
 
 The Pi acts as the player's private dial-up provider. It answers the call, completes the login prompts, and provides local DNS, web, mail and Usenet services. The CD-i still runs its own 1996 TCP/IP stack and browser. The Pi makes separate Internet requests when a service needs them. Use a private, isolated modem pair because the gateway accepts any modem and local POP3 credentials. No disc patch or public telephone connection is required.
 
 ## End-to-end map
 
+The diagram shows the default direct connection. Tests used a Raspberry Pi 3 B+, a Dell/Lenovo RD02-D400 USB voice modem on `/dev/ttyACM0`, an original Philips modem and a CD-i 450 for RAM RAID. Hardware selection depends on the serial interface, answer mode and disc support. See [compatibility checks](README.md#1-check-the-physical-link-first) for other models.
+
 ```text
-Philips CD-i · Issue 02 · browser, mail, news and RAM RAID
+CD-i player · Issue 02 · browser, mail, news and RAM RAID
 10.77.0.2
     ↕ serial
-Philips CD-i modem
+Compatible CD-i modem
     ↕ private RJ11 line with a line voltage inducer
-Dell / Lenovo RD02-D400 USB voice modem
-    ↕ /dev/ttyACM0
-┌──────────────────── Raspberry Pi 3 B+ ─────────────────────┐
+Linux-supported USB voice modem
+    ↕ serial port configured in [modem]
+┌──────────────────── Raspberry Pi ──────────────────────────┐
 │ tone.py      Dial tone and keypad detection               │
 │ dial.py      Answer → text login → SLIP packet exchange   │
 │     ↕                                                     │
@@ -140,6 +142,10 @@ opening a league design or importing a map. No extra database field is needed.
 | `editor/model.js` | Validates projects and edits placements, edges and linked passages. |
 | `editor/native.js` | Compiles native maps, including collision, visibility, switches and shared navigation directions. |
 | `editor/patrol.js` | Selects sprites, requests previews and draws patrols. |
+| `editor/play_ai.js` | Interprets enemy and face routines from the verified Issue 02 `level02.cai` included in the editor page. Each playtest has independent sprite state and shared counters. Browser callbacks handle navigation, sight, attacks, knockback and the change of portrait. The face uses the route returned by the Pi, including any automatic turns. |
+| `editor/play.js` | Runs local combat, ammo counters, projectiles and blast checks using the league launch parameters, compiled collision samples and patrol traces. Each run keeps its own switch states and texture table. The navigation grid connects conditional cells to switch numbers. |
+| `editor/play_audio.js` | Loads the effects bank and selected music from the authenticated editor audio routes. Web Audio handles mixing, pausing and playback in the browser. |
+| `editor/play_view.js` | Fetches optional private artwork from `GET /graphics` on first playtest, caches decoded tiles and draws both views on Canvas. Replays the recorded face cycles on completion, handles keyboard controls and discards the simulation on exit. |
 | `editor/league.js` | Manages drafts, published designs, maze settings and player accounts. |
 
 The packaged map digests still apply to the unmodified originals. The editor runs separately
@@ -148,6 +154,14 @@ The installer generates a separate password and systemd loads it from
 `/etc/cdi-editor.password`. The server enforces the local subnet and
 HTTP Basic authentication. It checks Host, Origin and the
 revision of the design and holding before replacing or deleting a maze. The editor service has write access to `/var/lib/cdi/` for SQLite transactions and overrides. Systemd blocks `/etc/cdi.toml`. The browser receives player IDs and names, excluding subscriber hashes. An authenticated `POST /slots` validates the native map, title, owner, power and face option and creates the design and holding in one transaction. File names are derived from database layout IDs. The CD-i interface has no editor route.
+
+### Browser playtest
+
+The [playtest](README.md#browser-playtest) runs on the computer that opens the editor. It works while the gateway waits for a call. It does not dial, start a ranked challenge, publish a design or submit a score.
+
+1. The authenticated editor page includes the verified AI module and the disc templates. **Playtest** compiles a copy of the current draft and posts its 51,200 bytes to `/patrol` for the routes.
+2. On first use, the browser requests `/graphics`. A missing graphics bank selects schematic mode. The optional `/audio/effects.json` and `/audio/track0.mp3` through `/audio/track6.mp3` routes serve extracted files. All media stays on the private network.
+3. The browser simulates combat and draws the scene. The challenger portrait appears during capture and replay in this local session. The turn speed preference uses browser storage under `ramraid.turnSpeed`. Closing the playtest discards the run and stops audio.
 
 ## How the Pi handles links
 
@@ -189,7 +203,7 @@ Both installers use the complete `pi/` folder. Private assets live in the option
 | `example.toml` | Copied to `/etc/cdi.toml` | Configuration template. The installed file holds actual settings. Protect any real mailbox credentials. |
 | `preflight.py` | `/opt/cdi/preflight.py` | Checks local settings, TUN, routes and the serial port. Sends modem initialization commands. Run with the service stopped. |
 | `cdi-editor.service` | `/etc/systemd/system/cdi-editor.service` | Independent LAN editor service. Loads the generated password from `/etc/cdi-editor.password` and optional address from `/etc/cdi-editor.env`. |
-| `ramraid-data/` | `/opt/cdi/ramraid-data/` | Ten original maps, two faces, AI and generated Victory Lane. Regular league slots use the first six maps. |
+| `ramraid-data/` | `/opt/cdi/ramraid-data/` | Ten original maps, two faces, AI, optional browser artwork, effects, MP3 tracks and generated Victory Lane. Regular league slots use the first six maps. |
 | `upgrade.sh` | Installer folder only | Backs up software, settings and league data and updates the entire installation. |
 | `editor_server.py` and `editor/` | `/opt/cdi/` | LAN editor on TCP 8765, started at boot by `cdi-editor.service`. The browser compiles maps. The Pi validates them and atomically replaces files in `/var/lib/cdi/maps/`. |
 | `install.sh` | Installer folder only | Shared source checks and installation functions for the gateway, game and editor. |
@@ -229,7 +243,10 @@ Both installers use the complete `pi/` folder. Private assets live in the option
 | `research/disc.py` | Reads the Issue 02 root directory and optionally extracts `cdi_app.bin`. |
 | `research/trace.py` | Checks the executable's hash, finds byte patterns and disassembles 68000 code using Capstone. |
 | `research/ramraid.py` | Inspects the game programs and launch links on the original disc. |
+| `research/audio.py` | Decodes mono ADPCM effects and separates interleaved MPEG streams for optional FFmpeg conversion on the extraction computer. |
+| `research/graphics.py` | Reads wall and sprite banks from the local disc and prepares indexed graphics for the LAN editor. |
 | `research/extract_ramraid.py` | Extracts game assets into `pi/ramraid-data/` and compiles Victory Lane. |
+| `research/test_webplay.py` | Checks the browser simulation with compiled editor maps and Node.js. |
 | `research/victory.js`, `research/test_native.py` | Generate Victory Lane and check the map compiler using shared `pi/editor/` resources. |
 | Top-level `README.md` | Wiring, installation, first call and everyday use. |
 | `RESEARCH.md` | Reverse-engineering notes, offsets and protocol evidence. |
@@ -246,7 +263,14 @@ for file in pi/network pi/setup.sh pi/install.sh pi/upgrade.sh; do
 done
 ```
 
-With a raw Issue 02 ISO in the project root, run `python3 -m research.extract_ramraid` to prepare game assets. Extraction compiles Victory Lane. Both extraction and `python3 -m unittest research.test_native` require Node.js 18+. Keep the ISO and the generated `pi/ramraid-data/` directory out of commits. Use a clean checkout without assets to verify that the gateway can still run independently of RAM RAID.
+For the compiler and playtest suites, follow the [extraction prerequisites](../README.md#3-prepare-the-files-on-your-computer) on your computer. The tests read the raw Issue 02 ISO and use Node.js 18+. FFmpeg is optional for generating music files.
+
+```sh
+python3 -m research.extract_ramraid
+python3 -m unittest -v research.test_native research.test_webplay
+```
+
+Keep the ISO and the generated `pi/ramraid-data/` directory out of commits. Use a clean checkout without assets to verify that the gateway can still run independently of RAM RAID.
 
 ## Operating notes
 
@@ -261,7 +285,7 @@ With a raw Issue 02 ISO in the project root, run `python3 -m research.extract_ra
 | Editor address | `CDI_EDITOR_IP` in `/etc/cdi-editor.env`, then restart `cdi-editor.service` |
 | Published layouts | Use the [LAN editor](README.md#league-maze-editor) between games. The next ranked download uses the new layout. |
 
-For persistent source changes, edit the Mac source and install the matching copy on the Pi. Restarting ends any active call. Reload systemd with `sudo systemctl daemon-reload` when changing a unit file.
+For persistent source changes, edit your local checkout and install the matching copy on the Pi. Restarting ends any active call. Reload systemd with `sudo systemctl daemon-reload` when changing a unit file.
 
 ```sh
 # Inspect the running SLIP service on the Pi

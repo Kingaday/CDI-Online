@@ -54,6 +54,24 @@ dialog .row{margin-top:18px}
 #patrol-visible,#all-patrols{accent-color:#ffd477}
 #patrol-target{margin-top:7px;width:100%}
 #patrol-panel small{line-height:1.35}
+#play{background:#7de3ca;color:#07141d;font-weight:700}
+#play-error{color:#ffcb84;display:block}
+#playtest{width:min(97vw,1140px,calc((100dvh - 176px)*1.78 + 38px));min-width:min(97vw,560px);padding:15px}
+#playtest.cockpit{width:min(97vw,1000px,calc((100dvh - 230px)*1.333 + 32px))}
+#play-stats{color:#7de3ca}
+#playtest header{margin-bottom:10px}
+#play-title{font-size:16px;margin-right:auto;overflow-wrap:anywhere}
+#playtest canvas{cursor:none;width:100%;height:auto;image-rendering:pixelated;border-radius:6px;outline:none}
+#playtest footer{font:13px system-ui;gap:12px}
+#playtest b{color:#7de3ca}
+#playtest small{display:block}
+#play-controls{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:8px 0}
+#play-controls label{display:flex;align-items:center;gap:6px;margin:0}
+#play-controls input{width:90px;padding:0;accent-color:#7de3ca}
+#play-audio{display:contents}
+#turn-value{min-width:4ch;font-variant-numeric:tabular-nums;color:#7de3ca}
+#play-audio select{padding:3px 6px}
+#audio-status{color:#ffcb84}
 </style>
 <main>
 <header><h1>RAM RAID<span>MAZE EDITOR</span></h1>
@@ -62,8 +80,9 @@ dialog .row{margin-top:18px}
 <button id="new">New blank maze</button><button id="open">Open file (.json / .map)…</button>
 <input hidden id="file" type="file" accept=".json,application/json,.map">
 <button id="downloads">Download…</button>
-<button id="manage">Manage players</button>
+<button id="play">▶ Playtest</button><button id="manage">Manage players</button>
 <select hidden id="deleted" aria-label="Restore deleted maze"></select></header>
+<span id="play-error" role="alert"></span>
 <dialog id="files"><h2>Download a copy</h2>
 <small>Files contain the design only. Ownership, power and face movement stay on the Pi.</small>
 <button id="save">Save project (.json)</button><small>Keep editing later with Open file. Includes unfinished work.</small>
@@ -136,8 +155,28 @@ dialog .row{margin-top:18px}
 <footer><span id="status"></span><span id="info"></span></footer>
 <div id="notice" role="status"></div>
 <small>Shaded strips are controlled passages. Test custom layouts on hardware.
-All recorded placements are shown regardless of difficulty. Purple switch behaviour is unknown.</small>
+All recorded placements are shown regardless of difficulty. Purple switches open their own wall. Other controls need a linked passage.</small>
 </main>
+<dialog id="playtest" aria-labelledby="play-title">
+<header><b>PLAYTEST</b><strong id="play-title"></strong>
+<select id="play-portrait" aria-label="Challenger portrait"><option value="">Challenger · Auto</option><option value="Chris">Challenger · Chris</option><option value="Paul">Challenger · Paul</option></select>
+<button id="play-graphics" hidden>Use schematic (G)</button>
+<button id="play-map">Map (M)</button><button id="play-reset">Restart (R)</button>
+<button id="play-exit">Back to editor (Esc)</button></header>
+<canvas id="screen" width="640" height="360" tabindex="0" aria-label="First-person maze playtest"></canvas>
+<footer><span><b>W S</b> Move · <b>A D</b> Strafe · <b>← →</b> Turn · <b>Shift</b> Run</span>
+<span><b>1 / 2 / 3</b> Weapon · <b>Space</b> Fire · <b>E</b> Use switch · <b>P</b> Pause</span></footer>
+<div id="play-controls">
+<label>Turn speed <input id="turn-speed" type="range" min="10" max="100" step="5" value="50">
+<output id="turn-value" for="turn-speed">50%</output></label>
+<div id="play-audio" hidden>
+<label id="effects-label">Effects <input id="effects-volume" type="range" min="0" max="100" value="65"></label>
+<label id="track-label">Music <select id="play-track"></select></label>
+<input id="music-volume" aria-label="Music volume" type="range" min="0" max="100" value="25">
+<span id="audio-status" role="status"></span>
+</div></div>
+<small><span id="play-stats"></span> · <span id="play-art"></span> · Local simulation · Simplified combat and timing · All placements shown · No league changes</small>
+</dialog>
 <script>
 const data = /*DATA*/;
 /*EDITOR*/

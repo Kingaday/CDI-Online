@@ -106,6 +106,7 @@ def connect_news(host):
         try:
             stage = 'TLS configuration'
             context = ssl.create_default_context()
+            context.minimum_version = ssl.TLSVersion.TLSv1_2
             stage = 'NNTP TCP port 563'
             tcp = stack.enter_context(socket.create_connection((host, 563), timeout=12))
             stage = 'NNTP TLS handshake'

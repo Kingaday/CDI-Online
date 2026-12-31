@@ -25,6 +25,10 @@ from editor import maps
 
 PRIVATE = tuple(map(IPv4Network, ('10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16')))
 MODEM = IPv4Network('10.77.0.0/30')
+DOCUMENTS = {
+    '/LICENSE': Path(__file__).with_name('LICENSE'),
+    '/NOTICE.md': Path(__file__).with_name('NOTICE.md'),
+}
 
 
 def lan_address(devices, requested):
@@ -320,9 +324,8 @@ class Handler(BaseHTTPRequestHandler):
                 if not path.is_file():
                     return self.send(404, b'Audio unavailable.')
                 return self.send(200, path.read_bytes(), 'audio/mpeg' if path.suffix == '.mp3' else 'application/json')
-            if self.command == 'GET' and self.path in ('/LICENSE', '/NOTICE.md'):
-                document = Path(__file__).with_name(self.path[1:])
-                return self.send(200, document.read_bytes())
+            if self.command == 'GET' and self.path in DOCUMENTS:
+                return self.send(200, DOCUMENTS[self.path].read_bytes())
             if self.command == 'GET' and self.path == '/graphics':
                 path = lib.source / 'graphics.json'
                 return self.send(200, path.read_bytes() if path.is_file() else b'null', 'application/json')

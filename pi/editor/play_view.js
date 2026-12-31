@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Maarten Borms
+// SPDX-License-Identifier: GPL-3.0-only
+
 // Convert column-major palette indices once per frame of artwork.
 function discTile(palette,[width,height,encoded],wall=false,flip=false){
   const pixels=atob(encoded),tile=document.createElement('canvas');

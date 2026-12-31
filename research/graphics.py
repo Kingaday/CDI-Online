@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Maarten Borms
+# SPDX-License-Identifier: GPL-3.0-only
+
 """Decode the supplied Issue 02 level banks for private browser playtests."""
 from base64 import b64encode
 from hashlib import sha256

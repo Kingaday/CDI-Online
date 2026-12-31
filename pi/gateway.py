@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Maarten Borms
+# SPDX-License-Identifier: GPL-3.0-only
+
 """Private CD-i gateway for Python 3.11+ on Linux."""
 import argparse
 import contextlib
@@ -92,7 +95,10 @@ def answer(query, names):
     record = b''
     if ip and query[i+1:i+5] == b'\0\1\0\1':
         record = struct.pack('!HHHIH4s', 0xc00c, 1, 1, 30, 4, socket.inet_aton(ip))
-    dial.event('DNS', ip or 'unknown')
+    if ip and ip != PI:
+        dial.event('DNS', 'direct' if host in names.fixed else 'reader')
+    else:
+        dial.event('DNS', 'local' if ip else 'unknown')
     return query[:2] + struct.pack('!5H', flags, 1, int(bool(record)), 0, 0) + query[12:i+5] + record
 
 
@@ -104,7 +110,7 @@ class DNS(socketserver.BaseRequestHandler):
             sock.sendto(reply, self.client_address)
 
 
-class Private:
+class Private(dial.PrivateRequestErrors):
     allow_reuse_address = True
     daemon_threads = True
 

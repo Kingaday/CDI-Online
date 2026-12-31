@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-FileCopyrightText: 2026 Maarten Borms
+# SPDX-License-Identifier: GPL-3.0-only
 # Fresh Raspberry Pi OS installation. Run as the normal login user.
 set -eu
 cd "$(dirname "$0")"

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Maarten Borms
+// SPDX-License-Identifier: GPL-3.0-only
+
 // One browser audio context per playtest. No audio passes over the modem link.
 function playAudio(available){
   if(!available||(!available.effects&&!available.tracks.length))return;

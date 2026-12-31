@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Maarten Borms
+# SPDX-License-Identifier: GPL-3.0-only
+
 """Issue 02 NNTP bridge with optional single-group posting."""
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, replace
@@ -98,7 +101,7 @@ def status_code(data):
 
 @contextmanager
 def connect_news(host):
-    dial.event('NNTP connecting to', host)
+    dial.event('NNTP connecting')
     with ExitStack() as stack:
         try:
             stage = 'TLS configuration'
@@ -289,10 +292,10 @@ def serve(client, write, reader):
             # Issue 02 echoes the empty GROUP bounds (RFC 3977 section 6.1.1).
             if (first, last) == empty_range:
                 write(b'224 Overview follows\r\n.\r\n')
-                dial.event('NNTP XOVER 224 empty group', first, last)
+                dial.event('NNTP XOVER 224 empty group')
                 continue
             if not first <= last < first + 200:
-                dial.event('NNTP rejected XOVER range', first, last)
+                dial.event('NNTP rejected XOVER range')
                 write(b'501 Invalid or excessive range\r\n')
                 continue
             expected = b'224'
@@ -300,7 +303,7 @@ def serve(client, write, reader):
             dial.event('NNTP unsupported command or argument')
             write(b'500 Unsupported command or argument\r\n')
             continue
-        dial.event('NNTP requesting', cmd, arg if cmd == 'XOVER' else '')
+        dial.event('NNTP requesting', cmd)
         status = reader.send(cmd, arg)
         code = status[:3]
         dial.event('NNTP', cmd, status_code(status))
@@ -321,7 +324,6 @@ def serve(client, write, reader):
             if len(fields) != 3 or not all(v.isdigit() and len(v) <= 10 for v in fields):
                 raise OSError('Invalid GROUP article bounds')
             count, low, high = map(int, fields)
-            dial.event('NNTP GROUP estimate', count, 'low', low, 'high', high)
             empty_range = None
             if count == 0 and (low == high + 1 or low == high == 0):
                 empty_range = (low, high)
@@ -340,7 +342,7 @@ def serve(client, write, reader):
             if cmd == 'XOVER':
                 dial.event('NNTP overview rows', rows)
         write(bytes(reply))
-        dial.event('NNTP sent', cmd, len(reply), 'bytes')
+        dial.event('NNTP sent', cmd)
 
 
 class News(socketserver.StreamRequestHandler):
@@ -350,7 +352,7 @@ class News(socketserver.StreamRequestHandler):
         try:
             session(self.rfile, self.wfile.write, settings=self.server.news)
         except OSError as err:
-            dial.event('NNTP connection error', type(err).__name__, str(err))
+            dial.event('NNTP connection error', type(err).__name__)
             try:
                 self.wfile.write(b'400 News unavailable\r\n')
             except OSError:

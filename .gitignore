@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Maarten Borms
+# SPDX-License-Identifier: GPL-3.0-only
+
 # Python environments, bytecode, builds and tests
 __pycache__/
 *.py[cod]
@@ -35,14 +38,48 @@ htmlcov/
 
 # Transfer archives, diagnostics, live settings and league state
 *.zip
+*.tar
+*.tar.gz
+*.tgz
+*.7z
 *.bundle
 *.pcap*
 *.db*
 *.sqlite*
 *.toml
 !pi/example.toml
-cdi-editor.password
-cdi-editor.env
+cdi-editor.password*
+cdi-editor.env*
 
 # Keep full-resolution captures local. The guides use screenshots/guide/ copies.
-/screenshots/*.png
+/screenshots/*
+!/screenshots/guide/
+/screenshots/guide/*
+!/screenshots/guide/*.webp
+
+# Local websites, private reviews and history backups (even without nested ignores)
+/cdi-teaser/
+/ramraid-playtest/
+/opensource-review/
+
+# Backup copies, mail and credentials
+*.bundle.*
+cdi.toml.*
+*.eml
+*.mbox
+*.key
+*.pem
+*.p12
+*.pfx
+id_rsa
+id_ed25519
+
+# Extracted or exported RAM RAID files outside pi/ramraid-data/
+*.[mM][aA][pP]
+*.[fF][cC][eE]
+*.[cC][aA][iI]
+*.[aA][uU][dD]
+graphics.json
+effects.json
+*.mp3
+*.wav

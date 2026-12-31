@@ -1,4 +1,8 @@
 <!doctype html>
+<!--
+SPDX-FileCopyrightText: 2026 Maarten Borms
+SPDX-License-Identifier: GPL-3.0-only
+-->
 <html lang="en"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>RAM RAID · Maze editor</title>
@@ -14,6 +18,7 @@ button:hover:enabled{background:#264660}
 button.active,button.active:hover:enabled{color:#08151f;background:#7de3ca;border-color:#7de3ca}
 button:disabled{opacity:.42;cursor:default}
 #name{width:180px;flex:auto}
+small a{color:#7de3ca}
 nav{margin:14px 0 8px}#hint,small,footer{color:#aac2cd}
 #hint{min-height:24px}#workspace{display:grid;grid-template-columns:minmax(0,1fr) 265px;gap:14px}
 #view,aside{height:clamp(420px,calc(100dvh - 345px),950px);background:#101f2d;border:1px solid #294457;border-radius:8px;overflow:auto}
@@ -156,6 +161,10 @@ dialog .row{margin-top:18px}
 <div id="notice" role="status"></div>
 <small>Shaded strips are controlled passages. Test custom layouts on hardware.
 All recorded placements are shown regardless of difficulty. Purple switches open their own wall. Other controls need a linked passage.</small>
+<p><small>CD-i Online editor and playtest © 2026 Maarten Borms ·
+<a href="/LICENSE" target="_blank" rel="noopener">GNU GPL v3 only</a> ·
+Redistribution and modification permitted under the GPL · No warranty ·
+<a href="/NOTICE.md" target="_blank" rel="noopener">Third-party notices</a></small></p>
 </main>
 <dialog id="playtest" aria-labelledby="play-title">
 <header><b>PLAYTEST</b><strong id="play-title"></strong>

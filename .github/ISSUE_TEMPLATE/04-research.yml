@@ -1,0 +1,53 @@
+# SPDX-FileCopyrightText: 2026 Maarten Borms
+# SPDX-License-Identifier: GPL-3.0-only
+
+name: Research finding
+description: Document a disc behaviour, protocol observation or simulator difference.
+title: "[Research] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Compare your finding with the [research notes](https://github.com/Kingaday/CDI-Online/blob/main/RESEARCH.md).
+        Share your own observations and minimal examples. Leave out disc files, game media, raw captures and personal data.
+        [Report security issues privately](https://github.com/Kingaday/CDI-Online/blob/main/SECURITY.md).
+  - type: dropdown
+    id: evidence
+    attributes:
+      label: How did you investigate?
+      multiple: true
+      options:
+        - Original CD-i hardware
+        - Emulator
+        - Browser playtest
+        - Disc or file format analysis
+        - Gateway logs or protocol analysis
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: What did you examine?
+      description: Identify the disc issue, player or emulator, project revision and relevant file, offset or maze slot where known.
+    validations:
+      required: true
+  - type: textarea
+    id: observation
+    attributes:
+      label: What did you observe directly?
+      description: Describe the result for each environment separately, including any differences.
+    validations:
+      required: true
+  - type: textarea
+    id: repeat
+    attributes:
+      label: How could another person repeat the observation?
+      description: Give the starting conditions and steps. For offsets, specify the file and whether the offset is relative to that file or the disc image.
+    validations:
+      required: true
+  - type: textarea
+    id: interpretation
+    attributes:
+      label: What might explain the result?
+      description: Separate your hypothesis from the evidence. What would confirm or disprove it?

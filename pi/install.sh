@@ -1,6 +1,9 @@
+# SPDX-FileCopyrightText: 2026 Maarten Borms
+# SPDX-License-Identifier: GPL-3.0-only
+
 # Shared by setup.sh and upgrade.sh. Run those scripts from a normal Pi account.
 # Fixed, space-separated paths shared by source checks and installation.
-gateway_files='gateway.py web.py ramraid_web.py ramraid.py league.py mail.py news.py
+gateway_files='LICENSE NOTICE.md gateway.py web.py ramraid_web.py ramraid.py league.py mail.py news.py
     dial.py tone.py preflight.py editor_server.py'
 editor_files='editor/__init__.py editor/maps.py editor/mazes.html editor/mazes.js
     editor/model.js editor/patrol.js editor/play_ai.js editor/play.js editor/play_view.js

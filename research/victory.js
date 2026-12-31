@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Maarten Borms
+// SPDX-License-Identifier: GPL-3.0-only
+
 // Run after model.js and native.js with the editor data loaded.
 const maze = blank();
 maze.name = 'Victory Lane';

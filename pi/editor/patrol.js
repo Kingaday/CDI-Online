@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Maarten Borms
+// SPDX-License-Identifier: GPL-3.0-only
+
 // The face keeps its legacy project field. Enemy routes follow spawn coordinates.
 let selectedPatrol='face', targets=new Map(), preview={}, patrolError='', previewTimer, previewVersion=0, loadingPatrol=false;
 function targetPoint(){

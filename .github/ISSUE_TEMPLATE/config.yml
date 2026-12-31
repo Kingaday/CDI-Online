@@ -1,0 +1,12 @@
+# SPDX-FileCopyrightText: 2026 Maarten Borms
+# SPDX-License-Identifier: GPL-3.0-only
+
+# Keep a way to request a private contact when private reporting is unavailable.
+blank_issues_enabled: true
+contact_links:
+  - name: Report a security issue privately
+    url: https://github.com/Kingaday/CDI-Online/blob/main/SECURITY.md
+    about: Read the private reporting instructions before sharing any details.
+  - name: Setup and troubleshooting
+    url: https://github.com/Kingaday/CDI-Online/blob/main/README.md#troubleshooting
+    about: Check the last successful step of your installation or call.

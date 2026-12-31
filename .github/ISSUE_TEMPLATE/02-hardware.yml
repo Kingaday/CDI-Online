@@ -1,0 +1,66 @@
+# SPDX-FileCopyrightText: 2026 Maarten Borms
+# SPDX-License-Identifier: GPL-3.0-only
+
+name: Hardware compatibility report
+description: Share a working setup, partial success or failed connection.
+title: "[Hardware] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        A single successful call or failed step helps other owners. See the [example report](https://github.com/Kingaday/CDI-Online/blob/main/CONTRIBUTING.md#example-hardware-report).
+        Omit serial numbers, account details and network addresses. Use the [security policy](https://github.com/Kingaday/CDI-Online/blob/main/SECURITY.md) for sensitive reports.
+  - type: input
+    id: player
+    attributes:
+      label: Player model and disc issue
+      placeholder: Philips CD-i 450, CD-Online Issue 02
+    validations:
+      required: true
+  - type: input
+    id: gateway
+    attributes:
+      label: Gateway hardware, operating system and project revision
+      description: Include a release tag, short commit ID or approximate download date if known.
+      placeholder: Raspberry Pi 3 B+, Raspberry Pi OS Lite 64-bit, OS version, commit ID
+    validations:
+      required: true
+  - type: textarea
+    id: link
+    attributes:
+      label: Modems and connection
+      description: Describe both modems and how they connect. A USB vendor and product ID is helpful.
+      placeholder: Philips CD-i modem, RD02-D400 USB modem (17ef:7000), isolated line with voltage inducer
+    validations:
+      required: true
+  - type: dropdown
+    id: outcome
+    attributes:
+      label: Overall result
+      options:
+        - Everything I tested worked
+        - Some steps worked
+        - Could not connect
+        - Inconclusive
+    validations:
+      required: true
+  - type: textarea
+    id: observations
+    attributes:
+      label: What worked and where did you stop?
+      description: Replace “untested” only for the steps you tried. For RAM RAID, distinguish browser playtesting from a real CD-i download.
+      value: |
+        - Dial tone and modem connection — untested
+        - Login and SLIP — untested
+        - Web browsing — untested
+        - Email — untested
+        - Usenet — untested
+        - RAM RAID redial, download and result — untested
+        - LAN editor and browser playtest — untested
+    validations:
+      required: true
+  - type: textarea
+    id: changes
+    attributes:
+      label: What helped?
+      description: Describe any setting or hardware change that made a difference. Leave out configuration files and raw logs.

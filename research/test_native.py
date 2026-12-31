@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Maarten Borms
+# SPDX-License-Identifier: GPL-3.0-only
+
 """Offline compiler checks. Requires the Issue 02 image and Node.js 18+."""
 import base64
 import json

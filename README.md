@@ -130,6 +130,8 @@ First inbound SLIP IPv4 packet
 |---|---|
 | ![FrogFind search form with an image placeholder and the Images control](screenshots/guide/web-no-images.webp) | ![FrogFind logo above the search field with the browser toolbar visible](screenshots/guide/web-images.webp) |
 
+Before sharing logs, [check them for private details](pi/README.md#sharing-logs-safely), especially the editor’s LAN address and output from older versions.
+
 **Back on the Pi**, press **Ctrl+C** to exit the log viewer. The gateway keeps running. After your first successful call, enable answering after reboot.
 
 ```sh
@@ -352,8 +354,27 @@ Reload the editor tab so the browser uses the updated map and patrol code. Open 
 | Resume answering now and at boot | `sudo systemctl enable --now cdi.service` |
 | Start the installed LAN editor now and at boot | `sudo systemctl enable --now cdi-editor.service` |
 
+## Community
+
+Tried a different player or USB modem? [Share a hardware report](CONTRIBUTING.md#example-hardware-report). You can also [run the offline tests or propose a change](CONTRIBUTING.md) without a CD-i.
+
+Please follow the [code of conduct](CODE_OF_CONDUCT.md). For security concerns, [report privately](SECURITY.md).
+
+[Roadmap](ROADMAP.md) · [Changelog](CHANGELOG.md) · [Automated checks](CONTRIBUTING.md#run-the-tests) · [Issues](https://github.com/Kingaday/CDI-Online/issues) · [Choose an issue form](https://github.com/Kingaday/CDI-Online/issues/new/choose)
+
+## Licence and credits
+
+Copyright © 2026 Maarten Borms. You may use, modify and share the project's original software and documentation under the [GNU General Public License, version 3 only](LICENSE). The software comes without warranty.
+
+CD-i Online is an independent project. The licence does not cover third-party disc content, artwork, logos or other material shown in screenshots. See the [copyright and third-party notices](NOTICE.md) before sharing captures, maze exports or extracted files.
+
 ## Reference
 
 [Pi configuration and operations](pi/README.md) · [Hardware results](pi/README.md#hardware-result-for-issue-02) · [Architecture](pi/ARCHITECTURE.md) · [Disc research](RESEARCH.md)
 
 [FrogFind](https://frogfind.com/about) was built by [Action Retro](https://youtube.com/ActionRetro), with the logo by [Mac84](https://www.youtube.com/mac84). The modem setup was inspired by [DreamPi](https://github.com/Kazade/dreampi).
+
+<!--
+SPDX-FileCopyrightText: 2026 Maarten Borms
+SPDX-License-Identifier: GPL-3.0-only
+-->

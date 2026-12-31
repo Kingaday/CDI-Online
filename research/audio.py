@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Maarten Borms
+# SPDX-License-Identifier: GPL-3.0-only
+
 """Private Issue 02 preview audio. Convert only locally supplied disc data."""
 from array import array
 from base64 import b64encode

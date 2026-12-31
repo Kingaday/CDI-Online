@@ -1,5 +1,9 @@
+# SPDX-FileCopyrightText: 2026 Maarten Borms
+# SPDX-License-Identifier: GPL-3.0-only
+
 """Issue 02 challenge selection, cross-call handoff and private map replay."""
 from functools import reduce
+from io import StringIO
 from operator import xor
 from pathlib import Path
 import re
@@ -54,6 +58,16 @@ class ChallengeTests(unittest.TestCase):
         self.assertIn(b'offline', s.render('/maze/raider.htm','id=zz001',b''))
         self.assertNotIn(b'Start Raid', s.render('/maze/raid.htm', 'id=zz001-1-'+s.token, b''))
         self.assertFalse(dial.take_redial())
+
+    def test_challenge_log_omits_maze_title(self):
+        s = self.session
+        with league.database(self.path) as db:
+            db.execute("UPDATE maps SET title='PrivateMaze' WHERE layout=(SELECT layout FROM mazes WHERE id=1)")
+        with patch('sys.stdout', new_callable=StringIO) as log:
+            page = s.render('/maze/raid.htm','id=zz001-1-'+s.token,b'')
+        self.assertIn(b'PrivateMaze', page)
+        self.assertIn('RAM RAID challenge armed', log.getvalue())
+        self.assertNotIn('PrivateMaze', log.getvalue())
 
     def test_redial_cancel_and_expiry(self):
         s = self.session

@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Maarten Borms
+# SPDX-License-Identifier: GPL-3.0-only
+
 """Replay a complete Issue 02 report against temporary league databases."""
 from concurrent.futures import ThreadPoolExecutor
 from functools import reduce

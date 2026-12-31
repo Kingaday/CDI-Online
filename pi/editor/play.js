@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Maarten Borms
+// SPDX-License-Identifier: GPL-3.0-only
+
 // A local first-person inspection of a compiled map. No league writes.
 // Timing assumption shared with the patrol preview. Native delays are tick counts.
 const PLAY_HZ=12;

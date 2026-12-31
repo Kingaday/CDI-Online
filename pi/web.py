@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Maarten Borms
+# SPDX-License-Identifier: GPL-3.0-only
+
 """HTTP gateway, direct site checks and FrogFind reader for the CD-i."""
 import contextlib
 import datetime
@@ -80,7 +83,7 @@ def fetch(host, scheme, path):
                     raise WebError('Redirect outside configured site blocked')
                 scheme = target.scheme
                 path = (target.path or '/') + ('?' + target.query if target.query else '')
-                dial.event('Upstream redirect', host, status, scheme)
+                dial.event('Upstream redirect', status, scheme)
                 continue
             if status != 200:
                 raise WebError(f'Website returned HTTP {status}')
@@ -429,7 +432,7 @@ class Web(http.server.BaseHTTPRequestHandler):
         elif host and self.path.startswith('/') and not self.path.startswith('//'):
             try:
                 if host in sites:
-                    dial.event('GET', host)
+                    dial.event('Direct HTTP fetch')
                     kind, body = fetch(host, sites[host], self.path)
                 else:
                     dial.event('Goto via FrogFind')

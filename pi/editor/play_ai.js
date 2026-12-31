@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Maarten Borms
+// SPDX-License-Identifier: GPL-3.0-only
+
 // Issue 02 level02.cai uses a small subset of 68000 instructions. Only the
 // verified disc module is supplied. Registers can address one sprite and the
 // shared counters below, never the DOM, arbitrary memory or native code.

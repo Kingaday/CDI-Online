@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-FileCopyrightText: 2026 Maarten Borms
+# SPDX-License-Identifier: GPL-3.0-only
 # Upgrade an existing Issue 02 SLIP gateway between calls.
 set -eu
 cd "$(dirname "$0")"

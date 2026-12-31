@@ -43,3 +43,6 @@ htmlcov/
 !pi/example.toml
 cdi-editor.password
 cdi-editor.env
+
+# Keep full-resolution captures local. The guides use screenshots/guide/ copies.
+/screenshots/*.png

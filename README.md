@@ -1,6 +1,6 @@
 # CD-i Online Pi
 
-Use a Raspberry Pi to answer your Philips CD-i modem and bring **CD-Online Issue 02** back online. The Pi provides web browsing through FrogFind, Usenet, optional email and a local RAM RAID league. The CD-i runs the original disc unchanged. You can also [edit and playtest RAM RAID mazes](#edit-league-maps-on-your-computer) in a modern browser on your home network.
+Use a Raspberry Pi to answer your Philips CD-i modem and bring **CD-Online Issue 02** back online. The Pi provides web browsing through FrogFind, Usenet, optional email and a local RAM RAID league. The CD-i runs the original **CD-Online Issue 02** disc unchanged. You can also [edit and playtest RAM RAID mazes](#edit-league-maps-on-your-computer) in a modern browser on your home network.
 
 **First installation** · [Hardware](#1-connect-the-hardware) → [Pi setup](#2-prepare-the-raspberry-pi) → [Files](#3-prepare-the-files-on-your-computer) → [Install](#4-copy-and-install) → [First call](#5-make-your-first-call)
 
@@ -8,14 +8,14 @@ Use a Raspberry Pi to answer your Philips CD-i modem and bring **CD-Online Issue
 
 ## 1. Connect the hardware
 
-**Tested hardware** — The working setup used a Raspberry Pi 3 B+, a Dell/Lenovo RD02-D400 USB voice modem, an original Philips CD-i modem and a Philips CD-i 450 for RAM RAID. These are examples. Other Pi models, modems and CD-i players can work if they meet the requirements below. Individual combinations may need different drivers or modem settings.
+**Tested hardware** — The working setup used a Raspberry Pi 3 B+, a Dell/Lenovo RD02-D400 USB voice modem, an original Philips CD-i modem and two players for RAM RAID, the Philips CD-i 450 and CD-i 220/40. These are examples. Other Pi models, modems and CD-i players can work if they meet the requirements below. Individual combinations may need different drivers or modem settings.
 
 | Component | What to check |
 |---|---|
-| CD-i player | Runs **CD-Online Issue 02 – The Internet Game Issue** (DVC edition) and can dial through a compatible modem. Use the right modem cable for the player, a display and a controller. Check that Internet settings survive a restart. |
+| CD-i player | Runs **CD-Online Issue 02 – The Internet Game Issue** and can dial through a compatible modem. Use the right modem cable for the player. Check that the Timekeeper retains Internet settings after a restart. |
 | Raspberry Pi | Runs Raspberry Pi OS with Python 3.11+, has a free USB port and connects to your network. Use storage and a power supply suitable for your model. |
 | Pi-side modem | Linux exposes a serial port and the modem can answer data calls. The default direct connection also needs voice transmission and DTMF digit detection. [Check modem compatibility](pi/README.md#1-check-the-physical-link-first) before buying. |
-| Telephone link | For the direct connection shown here, use RJ11 cables and a line voltage inducer. An isolated analog PBX with ringing uses a different answer mode. |
+| Telephone link | For the direct connection shown here, use RJ11 cables and a line voltage inducer. |
 | Setup computer | Card reader, terminal, SSH and SCP. Use a modern browser for the editor. Internet access on the Pi is needed for installation and external services. |
 
 With the equipment powered off, connect the two modems as shown.
@@ -30,7 +30,7 @@ CD-i player ── Compatible CD-i modem
 
 **Keep this phone line isolated.** Never connect the powered loop to a wall phone socket or another powered port. The Pi generates the dial tone. Anyone who can dial in can use enabled services, including sending mail, deleting messages and posting publicly.
 
-The [DreamPi hardware guide](https://dreamcastlive.net/dreampi-tutorial/) illustrates the modem arrangement. This project runs its own gateway on Raspberry Pi OS. Only one program can control the USB modem at a time.
+The [DreamPi hardware guide](https://dreamcastlive.net/dreampi-tutorial/) illustrates the modem arrangement. (This project runs its own gateway on Raspberry Pi OS. Only one program can control the USB modem at a time.)
 
 ## 2. Prepare the Raspberry Pi
 
@@ -48,7 +48,7 @@ On the [project page](https://github.com/Kingaday/CDI-Online-Pi), choose **Code 
 
 **For web, news and email only**, skip to [step 4](#4-copy-and-install). You can add RAM RAID later.
 
-**For RAM RAID and the maze editor**, put one raw Issue 02 image beside this README. Its filename must start with `CD-Online - Issue 02` and end in `.iso`. Install Python 3.9+ and Node.js 18+ on the computer doing the extraction. For browser music, also install FFmpeg with libmp3lame on that computer (on macOS, `brew install ffmpeg`). Effects work without FFmpeg. Run this from the project root.
+**For RAM RAID and the maze editor**, put one raw **CD-Online Issue 02** disc image beside this README. Its filename must start with `CD-Online - Issue 02` and end in `.iso`. Install Python 3.9+ and Node.js 18+ on the computer doing the extraction. For browser music, also install FFmpeg with libmp3lame on that computer (on macOS, `brew install ffmpeg`). Effects work without FFmpeg. Run this from the project root.
 
 ```sh
 python3 -m research.extract_ramraid
@@ -93,19 +93,28 @@ sudo systemctl start cdi.service
 sudo journalctl -fu cdi.service
 ```
 
-**Wait for `Sending dial tone, waiting for first DTMF digit`.** Then start Issue 02 on the CD-i and open its Internet settings.
+**Wait for `Sending dial tone, waiting for first DTMF digit`.** Start Issue 02 on the CD-i. Open **Internet Settings** and compare the fields with the example below. Select any screenshot in the guide to view it at a larger size on GitHub.
+
+| 1. Start at the main menu | 2. Check the dialup number and subscriber ID |
+|---|---|
+| ![Issue 02 main menu with Setup and Prefs along the bottom](screenshots/guide/menu.webp) | ![Internet Settings with subscriber ID 12345, a masked password and dialup number 01224418025](screenshots/guide/settings.webp) |
+
+Use dummy values on the player. The email name shown here belongs to the disc profile. Your provider login stays on the Pi.
 
 | CD-i setting | Value |
 |---|---|
 | Dial-in number | Select **Aberdeen 01224418025** from the list |
-| Dialing | Tone |
 | Subscriber ID | `12345` or another dummy ID. Keep using the same ID for your league profile. |
-| Password | `DDDDD` or another dummy password |
-| Email name | A dummy name such as `player` if prompted |
-| Protocol | SLIP if the choice is shown |
-| Mail, news and DNS servers | Leave the Aberdeen defaults in place |
+| Password | `12345` or another dummy password |
+| Email name | A dummy name such as `player` |
 
-Choose the online connection on the CD-i. The Pi should log these milestones in order.
+Return to the main menu and choose **World Wide Web**. Confirm the logon if prompted. Wait for **Connecting…** to change to **Logging on…**.
+
+| 3. The modems connect | 4. The player logs on to the Pi |
+|---|---|
+| ![Connecting screen with Stop and Retry controls](screenshots/guide/connecting.webp) | ![Logging on screen after the modems connect](screenshots/guide/logging-on.webp) |
+
+Watch for these milestones in the Pi log.
 
 ```text
 Dialing detected, returning to data mode
@@ -117,6 +126,10 @@ First inbound SLIP IPv4 packet
 
 **Check the screen.** The FrogFind homepage should appear. If needed, use **Goto** to open `http://10.77.0.1/`. Search for a public topic and open a result to test Internet access. The homepage itself is served locally.
 
+| 5. The search form works without images | 6. Choose Images to load the logo |
+|---|---|
+| ![FrogFind search form with an image placeholder and the Images control](screenshots/guide/web-no-images.webp) | ![FrogFind logo above the search field with the browser toolbar visible](screenshots/guide/web-images.webp) |
+
 **Back on the Pi**, press **Ctrl+C** to exit the log viewer. The gateway keeps running. After your first successful call, enable answering after reboot.
 
 ```sh
@@ -127,18 +140,104 @@ You can now close SSH and turn off your computer. Five seconds after hang-up, th
 
 ## Everyday use
 
-Use **`10.77.0.1` on the CD-i** and **your Pi's LAN address on your computer**.
+[Web](#browse-the-web) · [Newsgroups](#read-newsgroups) · [Email](#read-and-reply-to-email) · [RAM RAID](#play-ram-raid) · [Maze editor](#edit-league-maps-on-your-computer)
 
-| On the CD-i | What to do |
+### Browse the web
+
+Select **World Wide Web**. Type a search or public URL in FrogFind and choose **Go**. You can also enter `http://example.org/` in **Goto**. Choose **Continue** if prompted. FrogFind receives the search or address, so keep private links out of both fields.
+
+| Open the browser | FrogFind in full screen |
 |---|---|
-| Browse | Enter `http://example.org/` in **Goto** or use the FrogFind search box. Choose **Continue** if prompted. Use public URLs only. FrogFind receives the search or address. |
-| Read news | Open `http://10.77.0.1/news.htm` and choose a group. [Enable public posting](pi/README.md#optional-public-posting) only with your own sender address. |
-| Use email | After the first call, configure [receiving](pi/README.md#receiving-email) and optionally [sending](pi/README.md#sending-email) on the Pi. Keep real passwords off the player. **Bin and sync can permanently delete provider mail.** |
-| Play RAM RAID | Use the disc menu for **Practice Arena** and **More Practice**. For league play, open `http://10.77.0.1/ram.htm` and choose **Register now** → **League table** → **MAINFRAME** → **Victory Lane** → **Start Raid**. Start promptly. The game hangs up, redials to download the maze and disconnects again before play. |
+| ![World Wide Web highlighted on the disc menu](screenshots/guide/menu-web.webp) | ![Full-screen FrogFind form and credits without the browser toolbar](screenshots/guide/web-fullscreen.webp) |
 
-New players start with **0 power and no mazes**. Each maze has one owner.
+<details>
+<summary>Follow a search result on the CD-i</summary>
 
-**After a ranked win**, choose upload and follow the report link before starting another challenge. [League scoring and ownership](pi/README.md#challenge-an-opponent) are local to your Pi. [Victory Lane](pi/README.md#victory-lane) transfers 110 league power when you score at least 110. Upgrading keeps its current owner.
+Select an underlined title to open a result. **Next** beside the page number continues the current text. Use **Back** to return to the list.
+
+| Results for “cdi” | A CD-i article in the reader |
+|---|---|
+| ![FrogFind results for cdi with page 1 of 2 and a Next link](screenshots/guide/web-results.webp) | ![CD-i article in the reader with links to Philips and related topics](screenshots/guide/web-article.webp) |
+
+[More about Goto and navigation](pi/README.md#frogfind-search-and-reader)
+
+</details>
+
+### Read newsgroups
+
+Select **Newsgroups**. Each link opens a group category. For the example below, choose `misc.*` and find **misc.test**. If the player asks to log on, choose **OK**.
+
+| Open Newsgroups | Choose a category |
+|---|---|
+| ![Newsgroups highlighted on the disc menu](screenshots/guide/menu-news.webp) | ![Newsgroups list with misc.* among the available categories](screenshots/guide/news-groups.webp) |
+
+<details>
+<summary>Log on, open an article and move between messages</summary>
+
+| Confirm the logon if offline | Choose an underlined subject |
+|---|---|
+| ![Prompt asking to log on before reading News, with OK selected](screenshots/guide/news-logon.webp) | ![Article list in misc.test with Greetings from a Philips CD-I in 2026 selected](screenshots/guide/news-articles.webp) |
+
+Scroll to the end of the article to find **Prev Message**, **Next Message** and **Reply**. Reading works with the default settings. [Enable public posting](pi/README.md#optional-public-posting) only with an address you are willing to publish.
+
+| Read the post sent from the CD-i | Find the navigation links |
+|---|---|
+| ![Usenet article describing a post sent through the Raspberry Pi from an original CD-i](screenshots/guide/news-message.webp) | ![Prev Message, Next Message and Reply links at the end of the article](screenshots/guide/news-navigation.webp) |
+
+</details>
+
+### Read and reply to email
+
+First configure [incoming mail](pi/README.md#receiving-email) on the Pi. To send or reply, also configure [outgoing mail](pi/README.md#sending-email). Select **E-mail** on the CD-i and choose **Update mail**.
+
+| Open E-mail | Select Update mail at the bottom |
+|---|---|
+| ![E-mail highlighted on the disc menu](screenshots/guide/menu-email.webp) | ![Electronic Mail with Update mail selected and no incoming count yet](screenshots/guide/mail-overview.webp) |
+
+**Bin followed by a sync can permanently delete a message from the provider.** Use a test message for your first run.
+
+<details>
+<summary>Open the In Box, read a message and reply</summary>
+
+Wait for the message count, then select **In Box**. Highlight a message and choose **Read**.
+
+| Check the new message count | Open the In Box |
+|---|---|
+| ![Updated In Box showing two messages](screenshots/guide/mail-updated.webp) | ![In Box listing two messages and their sizes](screenshots/guide/mail-inbox.webp) |
+
+| Select a message and choose Read | Choose Reply on the message screen |
+|---|---|
+| ![First message highlighted with the pointer on Read](screenshots/guide/mail-selected.webp) | ![Read Message with the test message and Reply button](screenshots/guide/mail-read.webp) |
+
+Check the recipient and type your reply above the quoted text. Choose **OK**, then **Update mail** to send the queued message. [Check delivery on the Pi](pi/README.md#sending-email).
+
+![Compose Message with the recipient, reply subject and quoted text](screenshots/guide/mail-reply.webp)
+
+</details>
+
+### Play RAM RAID
+
+Select **The Game** and scroll down the **Game Options** page. Choose **RAM RAID** for the Pi league. **Practice Arena** and **More Practice** run directly from the disc.
+
+| Open The Game | Choose RAM RAID for league play |
+|---|---|
+| ![The Game highlighted at the top of the disc menu](screenshots/guide/menu-game.webp) | ![Game menu with RAM RAID, Practice Arena and More Practice](screenshots/guide/game-links.webp) |
+
+**First raid.** Choose **Register now**, enter a name, choose a face and select **Create raider**. New players start with **0 power and no mazes**. In the **League table**, open **MAINFRAME** and select **Victory Lane**. If the maze has changed hands, open the current owner’s profile instead.
+
+| Select Victory Lane on the owner’s page | Choose Start Raid within 180 seconds |
+|---|---|
+| ![MAINFRAME profile listing Data Prison, Digital Fortress and Victory Lane](screenshots/guide/raid-opponent.webp) | ![Victory Lane confirmation showing Need 110, League 0 and Start Raid](screenshots/guide/raid-confirm.webp) |
+
+The browser hangs up and the game redials. After the download, the modem disconnects again and play begins. Collect the 16 smileys, then shoot the stationary face. [Follow the illustrated raid from registration to scoring](pi/README.md#ram-raid-league).
+
+**Save the win.** Choose **Register Victory**. On the RAM RAID Report page, scroll down and select **here** before starting another raid. The Pi confirms the transfer with **Maze conquered!**
+
+| Register the win instead of replaying | A rating of 160 wins a 110-power maze |
+|---|---|
+| ![Positive User Access Acquired with Register Victory and Replay Level buttons](screenshots/guide/raid-register.webp) | ![Maze conquered result showing a rating of 160, target of 110 and league gain of 110](screenshots/guide/raid-result.webp) |
+
+Each maze has one owner. Your [league power](pi/README.md#challenge-an-opponent) increases by the maze value. Upgrading keeps the current owner.
 
 **To repeat the demo**, run this on the Pi between calls. With the original roster, it returns Victory Lane and its 110 power to MAINFRAME, expires pending challenges for that maze and keeps other holdings and editor changes intact.
 
@@ -156,6 +255,10 @@ sudo cat /etc/cdi-editor.password
 
 From a browser on the same trusted network, open `http://10.0.9.126:8765/` using your Pi's address. Sign in as **`editor`**. HTTP is unencrypted. Keep this port off the Internet.
 
+Choose a league maze at the top left. The map occupies the centre, with patrol controls and the placement palette on the right. **▶ Playtest** is at the top right.
+
+![Silicon Valley open in the LAN editor with map tools, patrols and Playtest](screenshots/guide/editor-overview.webp)
+
 **Playtest before publishing**
 
 1. Open a maze or draft and click **▶ Playtest**. The browser uses your unsaved edits. You can leave the CD-i switched off.
@@ -163,6 +266,17 @@ From a browser on the same trusted network, open `http://10.0.9.126:8765/` using
 3. Press **G** to switch between the original graphics and the schematic view. Adjust effects and music below the preview when available.
 4. For a first run, try **Victory Lane**. Collect all 16 smileys, stop near X = 40 and shoot the face ten times. Stand clear during the portrait change. The replay shows the result without transferring ownership or saving scores.
 5. Press **R** to restart or **Esc** to return to your edits. See [all controls and simulation limits](pi/README.md#browser-playtest).
+
+<details>
+<summary>See the browser playtest and overhead map</summary>
+
+![Silicon Valley playtest window over the maze editor with keyboard and sound controls](screenshots/guide/playtest-window.webp)
+
+| G switches to schematic graphics | M opens the overhead map |
+|---|---|
+| ![Schematic graphics view with a crosshair and numeric health and power](screenshots/guide/playtest-schematic.webp) | ![Overhead playtest map with the player, face, enemy, item and door legend](screenshots/guide/playtest-map.webp) |
+
+</details>
 
 **Try the patrol editor** — Open **Digital Fortress** and select **Drone · 39, 30** under **Patrols**. Choose **Find selected** to zoom to the Drone. The gold arrows show its route. Turn off **Show all** to hide the other paths. [Draw and test a custom route](pi/README.md#face-and-enemy-patrols)
 

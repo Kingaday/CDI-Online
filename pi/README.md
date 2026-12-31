@@ -1,6 +1,6 @@
 # CD-i gateway setup and operations
 
-Start with the [wiring and first-call guide](../README.md) if you have the full repository. This reference also works from the installer folder on the Pi. Commands run on the Pi unless marked otherwise.
+Start with the [wiring and first-call guide](../README.md) if you have the full repository. The instructions work from the installer folder on the Pi. To see the screenshots, read this guide in the full repository on your computer. Commands run on the Pi unless marked otherwise.
 
 [Install](#raspberry-pi-quick-start) · [Upgrade](#upgrading-an-existing-gateway) · [Settings](#configuration) · [Modem](#1-check-the-physical-link-first) · [News](#usenet-settings) · [RAM RAID](#ram-raid-downloads) · [Editor](#league-maze-editor) · [Web](#frogfind-search-and-reader) · [Mail](#receiving-email)
 
@@ -188,6 +188,12 @@ By default, the Pi connects anonymously to news.mixmin.net over verified TLS on 
 
 The FrogFind homepage has no Usenet shortcut. Use Goto to open `http://10.77.0.1/news.htm`. Select a favorite or enter a group name, press Go and follow the generated link. The original disc menu also works as a source of links. Try rec.games.video.classic first. Look for NNTP GROUP 211, XOVER 224 and ARTICLE 220 in the journal. A 411 means the server lacks that group. `NNTP XOVER 224 empty group` means the gateway recognized empty article bounds. If web links do nothing, try the same group from the disc's rec menu.
 
+On the disc, **Newsgroups** opens a list of categories. Choose a group and confirm **OK** if prompted to log on. Once the subjects appear, select one to read the article.
+
+| The disc asks for a connection | An article list in misc.test |
+|---|---|
+| ![Prompt asking to log on before reading News, with OK selected](../screenshots/guide/news-logon.webp) | ![Article list in misc.test with Greetings from a Philips CD-I in 2026 selected](../screenshots/guide/news-articles.webp) |
+
 ### Optional public posting
 
 In `sudoedit /etc/cdi.toml`, edit only the post_as line in the existing [news] section. Use an address you are willing to publish. Set `post_as = ""` for read-only access.
@@ -239,6 +245,10 @@ edit that file and run `sudo systemctl restart cdi-editor.service`. An empty
 file restores automatic selection. To turn the editor off, run
 `sudo systemctl disable --now cdi-editor.service`. Use `sudo systemctl enable --now cdi-editor.service` to turn it back on.
 
+Use **Inspect** to identify an object. Scroll the placement palette on the right to reach ammunition, keys, health and power. Select a tool in the palette to place that object.
+
+![Placement palette showing enemies, ammunition, keys, health and power beside the maze](../screenshots/guide/editor-palette.webp)
+
 **Create and assign a maze**
 
 1. Start with **New blank maze**, **Use disc template…** or **Open file**. Native imports use supported geometry and objects. Rebuilding geometry may change AI and visibility data.
@@ -258,6 +268,14 @@ Choose **▶ Playtest** to explore the current design, including unsaved edits. 
 | 1 / 2 / 3 | Select gun, grenades or missiles |
 | Space | Shoot at the crosshair |
 | M, P, R, Esc | Toggle overhead map, pause or resume, restart, return to editor |
+
+| Original graphics with the yellow pointer | Schematic view with the crosshair |
+|---|---|
+| ![Original graphics view with the cockpit, weapon and yellow aiming pointer](../screenshots/guide/playtest-original.webp) | ![Schematic graphics view with a crosshair and numeric health and power](../screenshots/guide/playtest-schematic.webp) |
+
+Press **M** to check where the face, enemies and pickups are relative to the player. The legend on the right distinguishes open and closed passages. Press **M** again to return to the same run.
+
+![Overhead playtest map with the player, face, enemy, item and door legend](../screenshots/guide/playtest-map.webp)
 
 **Turn speed** — Tap **←** or **→** for a small adjustment. Hold for more than 100 ms to turn continuously. The slider below the viewport adjusts both, from 10% to 100%. The default 50% gives a 1° tap. Try 25% for 0.5° taps. At 100%, held turns reach the original speed. Your browser remembers the setting when local storage is available.
 
@@ -337,6 +355,10 @@ Open **Manage players** between calls. Choose **+ Add player** or select an exis
 - **CD-i player** uses the Aberdeen subscriber ID, for example `12345`. Enter it exactly as on the CD-i. The Pi adds the `cdo` prefix and stores only a digest. Leave the field empty when editing to keep the current ID. Replacing it moves profile access and invalidates outstanding challenges by that player. Use dummy IDs on this private network.
 - **Delete player…** permanently removes the profile from play and frees the name and subscriber ID. Select a recipient for all active and recoverable mazes first. Only active mazes count towards power. Historical results retain the old league ID. Keep at least one player.
 
+The form below is set to **+ Add player**. For an existing player, select their name in the first dropdown before changing any fields.
+
+![Manage Players dialog with Add player, type, name and face controls](../screenshots/guide/editor-players.webp)
+
 #### Back up the league
 
 Between calls, close the editor and stop both services before copying the entire `/var/lib/cdi/` directory. It contains the database with added mazes and their original designs, plus `maps/` with published edits. The disc originals remain under `/opt/cdi/ramraid-data/`. For a gateway with both services running, use these commands on the Pi.
@@ -357,18 +379,38 @@ The installer creates a private directory for
 `/var/lib/cdi/ramraid.db`. The upgrade script backs up this directory alongside the old software. The league stores ownership separately from the TOML settings.
 The database stays on the Pi across calls, reboots and upgrades.
 
-1. Dial in with your usual CD-i subscriber ID and open RAM RAID on the
-   disc or enter `http://10.77.0.1/ram.htm` in Goto.
-2. Select **Register now**, enter 1–12 ASCII letters or digits and choose
-   Chris or Paul. The six regular league layouts use the selected player and owner faces. Slot 0100 uses fixed faces and defaults to a stationary target.
-   Names must be unique regardless of case. The first additional profile receives
-   ID `ra001`, whether created here or in the editor. All new players start with zero power and no mazes.
-3. Return to **RAM RAID home**. Select **My mazes** or **League table**.
-   Select any raider to see their holdings. Five computer players start
-   with the holdings below on a fresh install. Equal totals share a rank.
-4. Redial with the same subscriber ID to recover the same profile.
-   Different subscribers can register independently. Anyone using the
-   same dial-in name shares the profile, regardless of password.
+#### Open the league
+
+Use your usual CD-i subscriber ID. Select **The Game** on the main menu and scroll down past the introduction. The **RAM RAID** link appears before the practice options.
+
+| 1. Open Game Options | 2. Scroll down to RAM RAID |
+|---|---|
+| ![Game Options introduction on the Issue 02 disc](../screenshots/guide/game-options.webp) | ![RAM RAID link below the introductory text](../screenshots/guide/game-intro.webp) |
+
+| 3. Choose RAM RAID for network play | 4. Open the league on the Pi |
+|---|---|
+| ![Game menu with RAM RAID, Practice Arena and More Practice](../screenshots/guide/game-links.webp) | ![RAM RAID league home offering Register now and League table](../screenshots/guide/league-home.webp) |
+
+You can also enter `http://10.77.0.1/ram.htm` in **Goto**. **League table** lets you inspect the current standings before registering. An asterisk marks a computer player. The example below shows an existing league, so its totals differ from the starting values.
+
+<details>
+<summary>View an example league table</summary>
+
+![Example league table showing rank, raider, power and maze count](../screenshots/guide/league-table.webp)
+
+</details>
+
+#### Register a player
+
+Choose **Register now**. Enter a unique name of 1–12 ASCII letters or digits, choose **Chris** or **Paul**, then select **Create raider**. Names must be unique regardless of case. The six regular league layouts use the selected player and owner faces. Slot 0100 uses fixed faces and defaults to a stationary target.
+
+| Choose a name and a face | Check the welcome page and open League table |
+|---|---|
+| ![Register a RAM Raider form with the name, face choices and Create raider button](../screenshots/guide/league-register.webp) | ![New raider welcome page showing zero mazes and zero power](../screenshots/guide/league-welcome.webp) |
+
+The Pi assigns an ID automatically, starting at `ra001` for the first additional player created here or in the editor. All new players start with zero power and no mazes. Redial with the same subscriber ID to recover your profile. Anyone using the same dial-in name shares the profile, regardless of password.
+
+Return to **RAM RAID home** to see **My mazes** or **League table**. Select a raider to see their holdings. Equal totals share a rank. A fresh installation starts with these five computer players.
 
 | Computer | Initial mazes | Power |
 |---|---|---:|
@@ -400,7 +442,7 @@ and, on the second call, `RAM RAID challenge map 0102 ready 32 fragments`.
 Expect two fragments
 per face and 40 SBL fragments. The face moves by default in slots 0101–0106. Custom layouts can change the fragment count.
 
-After winning, choose upload and follow the report link with the same
+After winning, choose **Register Victory** and follow the [report link](#ram-raid-report) with the same
 subscriber ID before selecting another challenge. Reach at least the
 maze value (minimum 100) to take ownership. Digital Fortress requires
 110. Even a run worth 160 transfers exactly 110 league power from its
@@ -414,7 +456,37 @@ Ranked reports log `RAM RAID league maze transferred` or
 
 The first time the Pi finds a verified `victory.map`, MAINFRAME receives the maze. Reinstalling or restarting preserves the current owner, including a player who won the earlier temporary ranked version.
 
-Choose **League table → MAINFRAME → Victory Lane → Start Raid**. On the original layout, collect all 16 smileys for 160, stop short of the stationary face and shoot it. Wait for the animation, choose upload and follow the report link. A rating of at least 110 transfers the maze and 110 league power. With starting totals, MAINFRAME goes from 340 to 230 and you go from 0 to 110. Check **My mazes**.
+**1. Select the maze.** In **League table**, open **MAINFRAME** and choose **Victory Lane**. If it has changed hands, open the current owner's profile instead. On the confirmation page, **Need** is the required rating and **League** is your current league power.
+
+| Choose the 110-power maze | Check the target before Start Raid |
+|---|---|
+| ![MAINFRAME profile listing Data Prison, Digital Fortress and Victory Lane](../screenshots/guide/raid-opponent.webp) | ![Victory Lane confirmation showing Need 110, League 0 and Start Raid](../screenshots/guide/raid-confirm.webp) |
+
+**2. Let the game redial.** Choose **Start Raid** within 180 seconds. The browser disconnects and the game calls the Pi. Wait for all four progress bars. The modem normally disconnects before you start moving. If the download stalls, [compare the screen with the journal](#test-on-the-cd-i).
+
+![RAM-RAID Initiated download with progress bars for the map, enemy movement, other users and user data](../screenshots/guide/raid-download.webp)
+
+**3. Capture the face.** Walk down the corridor and collect all 16 smileys. The first image shows 150 power with one smiley still ahead. At 160, stop short of the stationary face and fire until the portrait changes. Wait for the animation to finish.
+
+| Collect the last smiley | The portrait changes after capture |
+|---|---|
+| ![Stationary face beyond the last smiley in Victory Lane with 150 power](../screenshots/guide/raid-face.webp) | ![Changed portrait after capture with 160 power on the HUD](../screenshots/guide/raid-capture.webp) |
+
+**4. Register the result.** Choose **Register Victory** to return to the browser. **Replay Level** starts another attempt. On the report page, scroll down and follow the **here** link to submit your rating.
+
+| Register Victory | Scroll down the RAM RAID Report |
+|---|---|
+| ![Positive User Access Acquired with Register Victory and Replay Level buttons](../screenshots/guide/raid-register.webp) | ![RAM RAID Report congratulating the player on completing the raid](../screenshots/guide/raid-report.webp) |
+
+| Select the underlined here link | Check for Maze conquered! |
+|---|---|
+| ![Report text with the here link for submitting the power rating](../screenshots/guide/raid-submit.webp) | ![Maze conquered result showing a rating of 160, target of 110 and league gain of 110](../screenshots/guide/raid-result.webp) |
+
+**5. Verify the transfer.** The 160-point run clears the target of 110. The maze is worth 110 league power, so the new owner goes from 0 to 110 and MAINFRAME drops from 340 to 230. Open **League table** and select your name, or choose **My mazes** from the league home page.
+
+| The new owner shares third place in this league | Victory Lane appears under Mazes owned |
+|---|---|
+| ![Updated league table with the new owner tied for third at 110 power](../screenshots/guide/league-updated.webp) | ![Player profile showing Victory Lane under Mazes owned](../screenshots/guide/league-holdings.webp) |
 
 **To repeat the demo**, run this on the Pi between calls.
 
@@ -497,6 +569,10 @@ The login homepage contains the FrogFind logo, a search field, **Go** and the or
 
 The Pi sends queries to FrogFind over HTTPS. It strips scripts, styles, images and forms from the returned article or search results. **Next** within an article opens another page of text already on the Pi. A search result labeled **Next Page** can fetch more results. Use **Back** to return to the previous page.
 
+| Next continues the results on the Pi | A linked article in the reader |
+|---|---|
+| ![FrogFind results for cdi with page 1 of 2 and a Next link](../screenshots/guide/web-results.webp) | ![CD-i article in the reader with links to Philips and related topics](../screenshots/guide/web-article.webp) |
+
 ### Which links get shortened?
 
 Issue 02 hardware accepted a **158-character** test link and truncated one at 159. The Pi measures the complete ASCII address it will send, including `http://`, the hostname, encoded path and query.
@@ -547,6 +623,12 @@ Enable POP3 access at the provider. Keep the original mail server settings on th
 
 The Pi connects using verified TLS on port 995 and POP3 USER/PASS. OAuth-only accounts require an adapter. Restart `cdi.service` between calls after changing settings.
 
+From **E-mail**, select **Update mail**. Once the count appears, select **In Box**, highlight a message and choose **Read**.
+
+| Update mail checks the mailbox | The In Box shows the new count |
+|---|---|
+| ![Electronic Mail with Update mail selected and no incoming count yet](../screenshots/guide/mail-overview.webp) | ![Updated In Box showing two messages](../screenshots/guide/mail-updated.webp) |
+
 ### Deleting mail on the server
 
 The CD-i Bin acts on the real POP3 mailbox. No separate storage or configuration is required. Refresh the inbox before selecting a message, especially after an upgrade or after changing mail in webmail. POP3 numbers can change across sessions. For the first test use a disposable message and check the result in webmail.
@@ -562,6 +644,10 @@ The gateway decodes quoted-printable and base64 plain text. It prefers the inlin
 On LIST, the Pi checks up to ten messages between 4,096 bytes and 256 KiB for a shorter plain-text version. It keeps compact copies in memory for that POP3 session only. Longer or incomplete messages retain their original listing size. STAT reports the provider total.
 
 The CD-i stores only 60 characters of the sender and alters angle brackets. The gateway simplifies single From and Reply-To fields to bare mailboxes. Check the recipient on the CD-i before sending. A cached letter may retain the original sender. SMTP response logs omit addresses and message content.
+
+| Highlight the message and select Read | Check the sender before choosing Reply |
+|---|---|
+| ![First message highlighted with the pointer on Read](../screenshots/guide/mail-selected.webp) | ![Read Message with the test message and Reply button](../screenshots/guide/mail-read.webp) |
 
 ### Sending email
 
@@ -580,6 +666,10 @@ sudo journalctl -fu cdi.service
 ```
 
 Keep the original CD-i server settings and use dummy credentials. Keep the modem on an isolated cable accessible only to trusted users. On that link the player submits plain text without separate SMTP authentication. Anyone with dial-in access can send as the configured account. The Pi rebuilds the message with your actual email address as From and sends to one ASCII recipient. It treats the CD-i subject and body as Latin-1, converts to UTF-8 and limits incoming message data to 256 KiB. No attachments or additional recipients are supported.
+
+When replying, the player fills in the recipient and quotes the original message. Type your reply, select **OK** and run **Update mail** to send messages waiting in **Out Box**.
+
+![Compose Message with the recipient, reply subject and quoted text](../screenshots/guide/mail-reply.webp)
 
 For a first test, compose a short plain-text message addressed to yourself. Look for `SMTP provider accepted message` and check webmail for delivery. If the journal reports an unknown outcome, check delivery before retrying. The Pi has no outbound queue and never retries automatically. Provider acceptance does not guarantee delivery.
 

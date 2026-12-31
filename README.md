@@ -1,4 +1,4 @@
-# CD-i Online Pi
+# CD-i Online
 
 Use a Raspberry Pi to answer your Philips CD-i modem and bring **CD-Online Issue 02** back online. The Pi provides web browsing through FrogFind, Usenet, optional email and a local RAM RAID league. The CD-i runs the original **CD-Online Issue 02** disc unchanged. You can also [edit and playtest RAM RAID mazes](#edit-league-maps-on-your-computer) in a modern browser on your home network.
 
@@ -44,7 +44,7 @@ The examples use **`piuser@10.0.9.126`**. Replace `piuser` and `10.0.9.126` with
 
 ## 3. Prepare the files on your computer
 
-On the [project page](https://github.com/Kingaday/CDI-Online-Pi), choose **Code → Download ZIP** and unpack it, or use your existing checkout. Open a terminal in the folder containing this README, `pi/` and `research/`.
+On the [project page](https://github.com/Kingaday/CDI-Online), choose **Code → Download ZIP** and unpack it, or use your existing checkout. Open a terminal in the folder containing this README, `pi/` and `research/`.
 
 **For web, news and email only**, skip to [step 4](#4-copy-and-install). You can add RAM RAID later.
 

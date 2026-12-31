@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Maarten Borms
+# SPDX-License-Identifier: GPL-3.0-only
+
 """SMTP and POP3 sessions and CD-i message rendering, using simulated mailboxes."""
 import io
 import unittest
@@ -11,6 +14,18 @@ class MailSessionTests(unittest.TestCase):
         self.cfg = {
             'mail': {'host': 'pop.example.org', 'user': 'remote', 'password': 'secret'},
         }
+
+    def test_pop_logs_omit_mailbox_and_message_sizes(self):
+        with patch('mail.poplib.POP3_SSL') as tls, patch('sys.stdout', new_callable=io.StringIO) as log:
+            remote = tls.return_value
+            remote.list.side_effect = [(b'+OK', [b'1 2347'], 8), b'+OK 1 2347']
+            remote.retr.return_value = (b'+OK', [b'private letter'], 16)
+            commands = b'USER player\r\nPASS secret\r\nLIST\r\nRETR 1\r\nQUIT\r\n'
+            mail.pop_session(io.BytesIO(commands), io.BytesIO().write, self.cfg)
+        self.assertIn('POP3 LIST\n', log.getvalue())
+        self.assertIn('POP3 RETR\n', log.getvalue())
+        for private in ('private letter', 'secret', '2347', 'bytes'):
+            self.assertNotIn(private, log.getvalue())
 
     def test_pop3_session(self):
         with patch('mail.poplib.POP3_SSL') as tls:

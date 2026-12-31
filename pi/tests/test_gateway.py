@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Maarten Borms
+# SPDX-License-Identifier: GPL-3.0-only
+
 import io
 import tempfile
 from pathlib import Path
@@ -13,6 +16,21 @@ class TestGateway(unittest.TestCase):
     def setUp(self):
         with open('example.toml','rb') as f:
             self.cfg = tomllib.load(f)
+
+    def test_unhandled_request_errors_are_private(self):
+        import editor_server
+        for cls in (g.TCP, g.UDP, editor_server.EditorServer):
+            with self.subTest(server=cls), patch('sys.stdout', new_callable=io.StringIO) as log, \
+                    patch('sys.stderr', new_callable=io.StringIO) as errors:
+                server = Mock(RequestHandlerClass=editor_server.Handler)
+                try:
+                    raise ValueError('private request')
+                except ValueError:
+                    cls.handle_error(server, None, ('192.168.1.50', 8000))
+                self.assertEqual(errors.getvalue(), '')
+                self.assertIn('request failed ValueError', log.getvalue())
+                self.assertNotIn('private request', log.getvalue())
+                self.assertNotIn('192.168', log.getvalue())
 
     def test_preflight(self):
         from preflight import checks
@@ -131,6 +149,7 @@ class TestGateway(unittest.TestCase):
                 patch('sys.stdout',new_callable=io.StringIO) as log:
             dial.bridge(port,1,True,b'cdozz001')
         self.assertEqual(send.call_count,3)
+        self.assertNotIn('194.130.212.35', log.getvalue())
         self.assertEqual(log.getvalue().count('RAM RAID UDP request header 008100640000'),1)
         self.assertNotIn('subscriber'.encode().hex(),log.getvalue())
 
@@ -198,9 +217,14 @@ class TestGateway(unittest.TestCase):
         self.cfg['sites'] = {'example.org': 'https'}
         q = bytes.fromhex('123401000001000000000000')+b'\x07example\x03org\x00\x00\x01\x00\x01'
         names = g.Addresses(self.cfg)
-        self.assertEqual(g.answer(q,names)[-4:],socket.inet_aton('198.18.1.1'))
-        self.assertEqual(g.answer(q.replace(b'org',b'lan'),names)[3],3)
-        ip = socket.inet_ntoa(g.answer(q.replace(b'org', b'net'), names)[-4:])
+        with patch('sys.stdout', new_callable=io.StringIO) as log:
+            self.assertEqual(g.answer(q,names)[-4:],socket.inet_aton('198.18.1.1'))
+            self.assertEqual(g.answer(q.replace(b'org',b'lan'),names)[3],3)
+            ip = socket.inet_ntoa(g.answer(q.replace(b'org', b'net'), names)[-4:])
+        self.assertIn('DNS direct', log.getvalue())
+        self.assertIn('DNS reader', log.getvalue())
+        self.assertNotIn('198.', log.getvalue())
+        self.assertNotIn('example', log.getvalue())
         self.assertTrue(ip.startswith('198.19.'))
         self.assertEqual(names.destination(ip), 'example.net')
 

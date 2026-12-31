@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Maarten Borms
+# SPDX-License-Identifier: GPL-3.0-only
+
 """Issue 02 client decoding, request replay and server tests."""
 import io
 from pathlib import Path

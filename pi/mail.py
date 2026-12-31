@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Maarten Borms
+# SPDX-License-Identifier: GPL-3.0-only
+
 """POP3 and SMTP bridge for CD-Online. The gateway supplies the installed configuration."""
 from email import policy
 from email.errors import MessageError
@@ -170,7 +173,7 @@ def short_letter(remote, n, original_size):
                         and msg.get_body(preferencelist=('plain',)) is parts[0])
             if not complete:
                 if len(lines) - lines.index(b'') - 1 < MAX_PREVIEW_LINES:
-                    dial.event('POP3 preview size differs from LIST', size, original_size)
+                    dial.event('POP3 preview size differs from LIST')
                     return
                 lines = remote.top(n, original_size)[1]
                 if mail_size(lines) != original_size or b'' not in lines:
@@ -202,7 +205,7 @@ def pop_session(stream, write, cfg):
             letter = short_letter(remote, n, size)
             if letter is not None:
                 letters[n] = letter
-                dial.event('POP3 compact letter', size, 'to', mail_size(letter), 'bytes')
+                dial.event('POP3 compact letter')
         return mail_size(letters[n]) if n in letters else size
 
     remote = None
@@ -229,7 +232,7 @@ def pop_session(stream, write, cfg):
                         send(b'-ERR deletion not confirmed')
                         return
                     remote = None  # poplib.quit() closed the connection
-                    dial.event('POP3 provider confirmed deletions', len(pending))
+                    dial.event('POP3 provider confirmed deletions')
                 send(b'+OK bye')
                 return
             if not ready:
@@ -249,7 +252,7 @@ def pop_session(stream, write, cfg):
                 send(b'+OK %d %d' % (count, total))
             elif cmd == b'LIST' and not arg:
                 lines = remote.list()[1] if remote else []
-                dial.event('POP3 LIST messages', len(lines))
+                dial.event('POP3 LIST')
                 send(b'+OK %d messages' % len(lines))
                 for item in lines:
                     n, size = map(int, item.split()[:2])
@@ -292,7 +295,7 @@ def pop_session(stream, write, cfg):
                     continue
                 if n not in letters and b'' in lines:
                     lines = compact_headers(lines)
-                dial.event('POP3', cmd.decode('ascii'), size, 'bytes')
+                dial.event('POP3', cmd.decode('ascii'))
                 send(b'+OK %d octets' % size)
                 for s in lines:
                     send(b'.'+s if s.startswith(b'.') else s)
@@ -309,7 +312,7 @@ def pop_session(stream, write, cfg):
                     send(b'-ERR deletion refused')
                     continue
                 pending.add(n)
-                dial.event('POP3 provider marked for deletion', len(pending))
+                dial.event('POP3 provider marked for deletion')
                 send(b'+OK')
             elif cmd == b'RSET' and not arg:
                 if pending:

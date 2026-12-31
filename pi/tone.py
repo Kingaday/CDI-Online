@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Maarten Borms
+# SPDX-License-Identifier: GPL-3.0-only
+
 """Generate 8 kHz unsigned PCM for a voice-capable USB modem."""
 from dial import event
 import math

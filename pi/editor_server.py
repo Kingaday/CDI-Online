@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Maarten Borms
+# SPDX-License-Identifier: GPL-3.0-only
+
 """RAM RAID editor. Loopback for development, private IPv4 LAN under systemd."""
 import argparse
 import base64
@@ -14,6 +17,7 @@ import tempfile
 import sqlite3
 from urllib.parse import parse_qs, urlsplit
 
+import dial
 import league
 import ramraid
 from editor import maps
@@ -269,8 +273,20 @@ def form_fields(query):
     return {key:values[0] for key,values in params.items()}
 
 
+class EditorServer(dial.PrivateRequestErrors, ThreadingHTTPServer):
+    pass
+
+
 class Handler(BaseHTTPRequestHandler):
     timeout = 15
+
+    def log_message(self, *args):
+        # Even parser errors can contain the raw request line.
+        pass
+
+    def log_request(self, code='-', size='-'):
+        if isinstance(code, int) and code >= 400:
+            dial.event('Editor HTTP error', int(code))
 
     def send(self, code, body, mime='text/plain'):
         self.send_response(code)
@@ -304,6 +320,9 @@ class Handler(BaseHTTPRequestHandler):
                 if not path.is_file():
                     return self.send(404, b'Audio unavailable.')
                 return self.send(200, path.read_bytes(), 'audio/mpeg' if path.suffix == '.mp3' else 'application/json')
+            if self.command == 'GET' and self.path in ('/LICENSE', '/NOTICE.md'):
+                document = Path(__file__).with_name(self.path[1:])
+                return self.send(200, document.read_bytes())
             if self.command == 'GET' and self.path == '/graphics':
                 path = lib.source / 'graphics.json'
                 return self.send(200, path.read_bytes() if path.is_file() else b'null', 'application/json')
@@ -369,7 +388,7 @@ if __name__ == '__main__':
         auth = authorization(password.read_bytes().strip())
         devices = json.loads(subprocess.check_output(['ip', '-j', '-4', 'addr', 'show']))
         address = lan_address(devices, os.environ.get('CDI_EDITOR_IP'))
-    with ThreadingHTTPServer((str(address.ip), 8765), Handler) as server:
+    with EditorServer((str(address.ip), 8765), Handler) as server:
         server.network = address.network
         server.auth = auth
         server.library = Library(ramraid.ASSETS, league.EDITS, league.DATABASE)

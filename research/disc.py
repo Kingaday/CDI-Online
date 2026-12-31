@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Maarten Borms
+# SPDX-License-Identifier: GPL-3.0-only
+
 """Read the root directory of the raw Issue 02 CD-i disc, in read-only mode."""
 from pathlib import Path
 import sys

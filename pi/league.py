@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Maarten Borms
+# SPDX-License-Identifier: GPL-3.0-only
+
 """Private, single-line RAM RAID league. One Session per modem call."""
 import argparse
 import hashlib
@@ -446,7 +449,7 @@ class Session:
                    (ticket, me['id'], row['owner'], row['id'], row['layout'], row['power'],
                     me['power'], stamp))
         dial.arm_redial(ticket)
-        dial.event('RAM RAID challenge armed', f'{number:04}', row['title'])
+        dial.event('RAM RAID challenge armed', f'{number:04}')
         return (f'<html><title>RAM RAID</title><body><center><b>{escape(row["title"])}</b><br>'
                 f'Owner {escape(row["name"])}<br>Need {max(100,row["power"])} / League {me["power"]}'
                 f'<br>Win to take this maze.<p><a href="file:/cgi-bin/script1?{arg}">Start Raid</a><br>'
@@ -475,7 +478,7 @@ class Session:
                 except FileNotFoundError:
                     pass
                 else:
-                    dial.event('RAM RAID custom layout', name)
+                    dial.event('RAM RAID custom layout')
             if raw is None and layout >= len(LAYOUTS):
                 original = db.execute('SELECT original FROM custom_maps WHERE layout=?', (layout,)).fetchone()
                 if not original:

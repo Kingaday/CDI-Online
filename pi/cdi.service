@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Maarten Borms
+# SPDX-License-Identifier: GPL-3.0-only
+
 [Unit]
 Description=CD-i private dial-in gateway
 After=network.target nftables.service

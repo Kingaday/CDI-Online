@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Maarten Borms
+# SPDX-License-Identifier: GPL-3.0-only
+
 """Extract private RAM RAID files from the raw Issue 02 ISO into pi/ramraid-data."""
 import base64
 from hashlib import sha256
@@ -6,9 +9,6 @@ from pathlib import Path
 import subprocess
 
 from pi.editor.maps import decode, payload_for
-from .graphics import graphics
-from .audio import extract_audio
-from .ramraid import folder, read, root
 
 BASE = Path(__file__).resolve().parents[1]
 PI = BASE / 'pi'
@@ -35,7 +35,11 @@ def stage(path, raw):
         path.write_bytes(raw)
 
 
+# The disc reader opens the image at import time. Keep the editor compiler
+# usable without an ISO by loading the reader only for extraction.
 def disc_maps():
+    from .ramraid import folder, read, root
+
     files = folder(folder(root['game'])['rtfs'])
     return {name: read(*files[name]) for name in (f'level{i:03}.map' for i in range(10))}
 
@@ -59,6 +63,10 @@ def victory_lane(maps):
 
 
 def extract(target):
+    from .audio import extract_audio
+    from .graphics import graphics
+    from .ramraid import folder, read, root
+
     maps = disc_maps()
     assets = folder(folder(root['game'])['assets'])
     files = {name: read(*assets[name]) for name in ('chris.fce', 'paulc.fce', 'level02.cai')}

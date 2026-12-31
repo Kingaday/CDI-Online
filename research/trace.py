@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Maarten Borms
+# SPDX-License-Identifier: GPL-3.0-only
+
 """Disassemble a cdi_app range or find word-aligned byte patterns."""
 import sys
 import re

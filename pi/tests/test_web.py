@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Maarten Borms
+# SPDX-License-Identifier: GPL-3.0-only
+
 import io
 import re
 import socket
@@ -21,10 +24,14 @@ class DirectWebTest(unittest.TestCase):
         client.makefile.return_value = io.BytesIO(b'GET /index HTTP/1.0\r\n\r\n')
         client.getsockopt.return_value = b'\0'*4+socket.inet_aton('198.18.1.1')+b'\0'*8
         srv = Mock(server_address=(gateway.PI, 8080), cfg=cfg,names=gateway.Addresses(cfg))
-        with patch('web.fetch',return_value=('text/plain',b'ok')) as upstream, patch.object(socket,'SOL_IP',0,create=True):
+        with patch('web.fetch',return_value=('text/plain',b'ok')) as upstream, \
+                patch.object(socket,'SOL_IP',0,create=True), patch('sys.stdout', new_callable=io.StringIO) as log:
             web.Web(client, ('10.77.0.2',1234),srv)
             upstream.assert_called_once_with('example.org','https','/index')
             client.sendall.assert_any_call(b'ok')
+        self.assertIn('Direct HTTP fetch', log.getvalue())
+        self.assertNotIn('example.org', log.getvalue())
+        self.assertNotIn('/index', log.getvalue())
 
     def test_goto_from_dns_without_host_header(self):
         cfg = {'sites': {}}

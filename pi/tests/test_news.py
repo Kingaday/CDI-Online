@@ -1,4 +1,7 @@
-from contextlib import nullcontext
+# SPDX-FileCopyrightText: 2026 Maarten Borms
+# SPDX-License-Identifier: GPL-3.0-only
+
+from contextlib import nullcontext, redirect_stdout
 import tomllib
 import io
 import unittest
@@ -29,6 +32,14 @@ class ReaderTests(unittest.TestCase):
 
         news.session(io.BytesIO(request), output.write, settings(), connect)
         return output.getvalue(), sent.getvalue()
+
+    def test_reader_log_privacy(self):
+        with redirect_stdout(io.StringIO()) as log:
+            self.exchange(b'GROUP sci.astro\r\nXOVER 654321-654322\r\n',
+                          b'211 2 654321 654322 sci.astro\r\n224 Overview\r\n.\r\n')
+        self.assertIn('NNTP XOVER 224', log.getvalue())
+        for private in ('sci.astro', '654321', '654322'):
+            self.assertNotIn(private, log.getvalue())
 
     def test_disc_sequence(self):
         commands = b'GROUP sci.astro\r\nXOVER 1-3\r\nARTICLE 3\r\n'

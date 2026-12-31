@@ -44,7 +44,9 @@ The examples use **`piuser@10.0.9.126`**. Replace `piuser` and `10.0.9.126` with
 
 ## 3. Prepare the files on your computer
 
-On the [project page](https://github.com/Kingaday/CDI-Online), choose **Code → Download ZIP** and unpack it, or use your existing checkout. Open a terminal in the folder containing this README, `pi/` and `research/`.
+For a published version, open [Releases](https://github.com/Kingaday/CDI-Online/releases) and download **Source code (zip)**. For the latest development version, choose **Code → Download ZIP** on the [project page](https://github.com/Kingaday/CDI-Online).
+
+Unpack the ZIP or use your existing checkout. Open a terminal in the folder containing this README, `pi/` and `research/`. Follow the instructions included with that version.
 
 **For web, news and email only**, skip to [step 4](#4-copy-and-install). You can add RAM RAID later.
 
@@ -129,6 +131,8 @@ First inbound SLIP IPv4 packet
 | 5. The search form works without images | 6. Choose Images to load the logo |
 |---|---|
 | ![FrogFind search form with an image placeholder and the Images control](screenshots/guide/web-no-images.webp) | ![FrogFind logo above the search field with the browser toolbar visible](screenshots/guide/web-images.webp) |
+
+Before sharing logs, [check them for private details](pi/README.md#sharing-logs-safely), especially the editor’s LAN address and output from older versions.
 
 **Back on the Pi**, press **Ctrl+C** to exit the log viewer. The gateway keeps running. After your first successful call, enable answering after reboot.
 
@@ -352,8 +356,27 @@ Reload the editor tab so the browser uses the updated map and patrol code. Open 
 | Resume answering now and at boot | `sudo systemctl enable --now cdi.service` |
 | Start the installed LAN editor now and at boot | `sudo systemctl enable --now cdi-editor.service` |
 
+## Community
+
+Tried a different player or USB modem? [Share a hardware report](CONTRIBUTING.md#example-hardware-report). You can also [run the offline tests or propose a change](CONTRIBUTING.md) without a CD-i.
+
+Please follow the [code of conduct](CODE_OF_CONDUCT.md). For security concerns, [report privately](SECURITY.md).
+
+[Roadmap](ROADMAP.md) · [Changelog](CHANGELOG.md) · [Automated checks](CONTRIBUTING.md#run-the-tests) · [Issues](https://github.com/Kingaday/CDI-Online/issues) · [Choose an issue form](https://github.com/Kingaday/CDI-Online/issues/new/choose)
+
+## Licence and credits
+
+Copyright © 2026 Maarten Borms. You may use, modify and share the project's original software and documentation under the [GNU General Public License, version 3 only](LICENSE). The software comes without warranty.
+
+CD-i Online is an independent project. The licence does not cover third-party disc content, artwork, logos or other material shown in screenshots. See the [copyright and third-party notices](NOTICE.md) before sharing captures, maze exports or extracted files.
+
 ## Reference
 
 [Pi configuration and operations](pi/README.md) · [Hardware results](pi/README.md#hardware-result-for-issue-02) · [Architecture](pi/ARCHITECTURE.md) · [Disc research](RESEARCH.md)
 
 [FrogFind](https://frogfind.com/about) was built by [Action Retro](https://youtube.com/ActionRetro), with the logo by [Mac84](https://www.youtube.com/mac84). The modem setup was inspired by [DreamPi](https://github.com/Kazade/dreampi).
+
+<!--
+SPDX-FileCopyrightText: 2026 Maarten Borms
+SPDX-License-Identifier: GPL-3.0-only
+-->

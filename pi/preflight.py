@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Maarten Borms
+# SPDX-License-Identifier: GPL-3.0-only
+
 """Run as cdi before starting the modem service. Never dial or answer."""
 import json
 from pathlib import Path

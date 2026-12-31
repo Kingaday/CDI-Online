@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Maarten Borms
+// SPDX-License-Identifier: GPL-3.0-only
+
 async function request(path,method,body,revision) {
   const headers=revision ? {'If-Match':revision} : {};
   const response=await fetch(path,{method,headers,body});

@@ -160,13 +160,19 @@ sudo journalctl -fu cdi.service
 
 Wait for “Sending dial tone” before dialing. The gateway expects login, password and protocol responses. If “Expected SLIP” appears, check the player's saved protocol. If the player stalls at the protocol prompt, try protocol_prompt = false in /etc/cdi.toml and restart cdi.service. For optional packet summaries, install tcpdump with `sudo apt install tcpdump` and run `sudo tcpdump -ni cdi0 -tttt ip` while the service is running.
 
-Read the journal from the top. Timestamps are seconds from process startup. `Carrier connected` confirms modem negotiation only. An unanswered prompt points to the login exchange. “Dial-in prompts complete, switching to SLIP” means the Pi sent the SLIP banner. “First inbound SLIP IPv4 packet” confirms the player sent IP data, and a DNS, HTTP or POP3 event confirms the request reached a local handler. DCD low means the modem reported loss of carrier. “Pi dropping DTR” is local cleanup, including after a timeout. The gateway omits login values. RAM RAID diagnostics include packet headers. Treat logs and captures as private. Share just the timestamped events if troubleshooting.
+Read the journal from the top. Timestamps are seconds from process startup. `Carrier connected` confirms modem negotiation only. An unanswered prompt points to the login exchange. “Dial-in prompts complete, switching to SLIP” means the Pi sent the SLIP banner. “First inbound SLIP IPv4 packet” confirms the player sent IP data, and a DNS, HTTP or POP3 event confirms the request reached a local handler. DCD low means the modem reported loss of carrier. “Pi dropping DTR” is local cleanup, including after a timeout. The first packet event shows the protocol and, for TCP or UDP, the destination port.
 
 Use 10.77.0.2 for the player, 10.77.0.1 for DNS and mail where editable. The Pi intercepts UDP 53 and TCP ports 25, 80, 110 and 119 even with fixed provider addresses. The SMTP listener only starts when configured. Linux answers the redirected pings to 194.130.212.34 and 194.130.212.35. Check that your firewall permits this traffic.
 
 Open http://10.77.0.1/ or http://www.cd-online.co.uk/ on the player. Both open the FrogFind homepage. Enter a search term and select **Go**. On failure compare packet summaries to logs. No packets after login suggests a serial prompt, address, carrier or framing issue. Do not share raw captures or mail contents.
 
 Press **Ctrl+C** to exit the log view. After a successful call, [enable answering at boot](#5-automatic-answering). The LAN editor has its own service.
+
+### Sharing logs safely
+
+Share only the few events around a problem. The editor prints its own LAN address on startup so you can connect. Remove that address, your Pi hostname and any personal information before posting a log. Logs from older installations may still contain client addresses, URLs and maze titles. Upgrading does not erase existing journal entries.
+
+The editor skips successful access logs and reports HTTP errors by status code. The gateway reports DNS categories, protocol commands and outcomes. It omits login values, direct site names, mail counts and message sizes, Usenet article ranges and maze titles. RAM RAID diagnostics still show numeric maze IDs, fragment counts and six-byte protocol headers. Manual checks such as `--check-web` and `news.py` can still display hostnames. Keep packet captures, configuration files and backups private.
 
 ## Usenet settings
 
@@ -437,7 +443,7 @@ The confirmation page shows the current owner, maze power and your
 league power. Select **Start Raid** within 180 seconds or choose **Cancel**
 to clear the redial. If a link expires, reopen the opponent profile.
 
-For the original layout, the journal should show `RAM RAID challenge armed 0102 Digital Fortress`
+For the original layout, the journal should show `RAM RAID challenge armed 0102`
 and, on the second call, `RAM RAID challenge map 0102 ready 32 fragments`.
 Expect two fragments
 per face and 40 SBL fragments. The face moves by default in slots 0101–0106. Custom layouts can change the fragment count.
@@ -589,11 +595,12 @@ Run `sudo journalctl -fu cdi.service` while browsing. These examples show how to
 
 | Event | Meaning |
 |---|---|
-| `DNS 198.19.` followed by an address suffix | The Pi supplied a temporary address for the reader. A cached hostname may skip DNS. |
+| `DNS reader` | The Pi supplied a temporary address for the reader. A cached hostname may skip DNS. |
+| `DNS local` or `DNS direct` | A built-in service or a configured direct site matched. `DNS unknown` means the gateway could not assign an address. |
 | `Goto via FrogFind` | The Pi matched a reader hostname. Both typed addresses and ordinary article links can take this route. |
 | `FrogFind search` or `FrogFind reader` | The Pi started a request to FrogFind. A local confirmation or shortened link can reach this step without a Goto event. |
 | `FrogFind response 114 links 1 shortened 5 pages` | The response yielded 114 distinct link targets, one shortened target and five text pages. These are counts for the response, not the link you just clicked. |
-| `GET example.org` | Direct fetch. Remove the entry from `[sites]` and restart between calls if you intended to use FrogFind. |
+| `Direct HTTP fetch` | Direct fetch. Remove the entry from `[sites]` and restart between calls if you intended to use FrogFind. |
 | `HTTP 200 written` | The Pi wrote the response. A cached **Next** page can produce this log without an upstream request. Check the screen for successful rendering. |
 | `HTTP error 403` | The destination or request path did not match an allowed route. After reconnecting, retry once the player's cached DNS entry expires. |
 | `FrogFind failed` or `Fetch failed`, then `HTTP error 502` | Read the preceding reason. An expired link needs a fresh search. For DNS or TLS errors, check the Pi's network and clock. |
@@ -720,3 +727,14 @@ The CD-i 450 launched both practice games. The first network experiment served P
 **Initial enemy patrol check** — The first look at the two-enemy Patrol Lab test on the 450 was positive. More testing is needed across all six enemy types, especially when combat interrupts a route and when an enemy returns to patrol. The initial check did not establish a full ranked playthrough of Patrol Lab.
 
 Run `python3 -m unittest -v` from the `pi` directory for offline tests. These use simulated mailboxes and do not send or delete real mail.
+
+## Licence and notices
+
+Copyright © 2026 Maarten Borms. The original gateway, league, editor and documentation are distributed under [GNU GPL version 3 only](LICENSE), without warranty. See the [third-party notices](NOTICE.md) for disc content, screenshots and software credits.
+
+Both setup and upgrade install `/opt/cdi/LICENSE` and `/opt/cdi/NOTICE.md`. You can also read them from the links below the maze editor. The generated editor page includes data from your disc. Keep it private along with `ramraid-data/`.
+
+<!--
+SPDX-FileCopyrightText: 2026 Maarten Borms
+SPDX-License-Identifier: GPL-3.0-only
+-->

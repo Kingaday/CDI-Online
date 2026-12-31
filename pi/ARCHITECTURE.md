@@ -57,6 +57,8 @@ The computer is used for installation, administration and map editing. It can be
 
 If the player stays on **Connecting…**, check for `Carrier connected`. If it reaches **Logging on…**, look for the last prompt that received a response. The first inbound IPv4 packet confirms that the player has started sending data over SLIP.
 
+The gateway and editor replace the default Python server traceback for unhandled requests with the handler name and exception type. This keeps client addresses and raw error text out of those events. The editor also suppresses the default HTTP access log because maze creation URLs carry the title and owner. See [sharing logs safely](README.md#sharing-logs-safely).
+
 ## Why old server addresses still work
 
 The `network` script applies destination NAT to packets arriving on `cdi0` from `10.77.0.2`. This covers hardcoded IPs even if the CD-i skips DNS.
@@ -220,6 +222,7 @@ Both installers use the complete `pi/` folder. Private assets live in the option
 | `web.py` | `/opt/cdi/web.py` | HTTP, FrogFind, direct sites and upstream checks. |
 | `dial.py` | `/opt/cdi/dial.py` | Serial modem control, login prompts, SLIP framing, TUN exchange and timestamped events. |
 | `tone.py` | `/opt/cdi/tone.py` | Voice-mode dial tone and keypad digit detection. |
+| [LICENSE](LICENSE) and [NOTICE.md](NOTICE.md) | `/opt/cdi/` | Copies of the project licence and third-party notices for standalone Pi installations. The LAN editor serves both as plain text after authentication. |
 | `example.toml` | Copied to `/etc/cdi.toml` | Configuration template. The installed file holds actual settings. Protect any real mailbox credentials. |
 | `preflight.py` | `/opt/cdi/preflight.py` | Checks local settings, TUN, routes and the serial port. Sends modem initialization commands. Run with the service stopped. |
 | `cdi-editor.service` | `/etc/systemd/system/cdi-editor.service` | Independent LAN editor service. Loads the generated password from `/etc/cdi-editor.password` and optional address from `/etc/cdi-editor.env`. |
@@ -266,6 +269,7 @@ Both installers use the complete `pi/` folder. Private assets live in the option
 | `research/audio.py` | Decodes mono ADPCM effects and separates interleaved MPEG streams for optional FFmpeg conversion on the extraction computer. |
 | `research/graphics.py` | Reads wall and sprite banks from the local disc and prepares indexed graphics for the LAN editor. |
 | `research/extract_ramraid.py` | Extracts game assets into `pi/ramraid-data/` and compiles Victory Lane. |
+| `research/test_offline.py` | Check the assembled editor script and compile Victory Lane with an empty template list. Requires Node.js and no disc image. |
 | `research/test_webplay.py` | Checks the browser simulation with compiled editor maps and Node.js. |
 | `research/victory.js`, `research/test_native.py` | Generate Victory Lane and check the map compiler using shared `pi/editor/` resources. |
 | Top-level `README.md` | Wiring, installation, first call and everyday use. |
@@ -283,7 +287,9 @@ for file in pi/network pi/setup.sh pi/install.sh pi/upgrade.sh; do
 done
 ```
 
-For the compiler and playtest suites, follow the [extraction prerequisites](../README.md#3-prepare-the-files-on-your-computer) on your computer. The tests read the raw Issue 02 ISO and use Node.js 18+. FFmpeg is optional for generating music files.
+The [automated checks](../CONTRIBUTING.md#run-the-tests) also run `python3 -m unittest -v research.test_offline` with Node.js. The editor compiler runs without a disc because the extraction module loads the disc reader only when needed.
+
+For the additional compiler and playtest suites, follow the [extraction prerequisites](../README.md#3-prepare-the-files-on-your-computer) on your computer. The tests read the raw Issue 02 ISO and use Node.js 18+. FFmpeg is optional for generating music files.
 
 ```sh
 python3 -m research.extract_ramraid
@@ -330,3 +336,8 @@ The [Issue 02 hardware results](README.md#hardware-result-for-issue-02) cover th
 Offline tests cover the prompt sequence, POP3 credential handling, web routing, mail, news, league scoring, game downloads and editor operations. They use simulated upstream services. Issue 02 can still display “letter truncated”. The Version 1 footage does not establish a successful IP session.
 
 The gateway does not implement unrestricted Internet routing. The isolated cable controls access. Anyone who can dial in can read, permanently delete or send mail and post news when those features are enabled. Keep provider passwords on the Pi.
+
+<!--
+SPDX-FileCopyrightText: 2026 Maarten Borms
+SPDX-License-Identifier: GPL-3.0-only
+-->

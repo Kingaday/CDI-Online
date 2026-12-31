@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Maarten Borms
+// SPDX-License-Identifier: GPL-3.0-only
+
 // Issue 02 OS-9 map layout. All table words are unsigned, big-endian.
 const TEX=0x2000, SECTOR=0x2100, VIS=0x3100, MOVE=0x5100, NAV=0x9100, RECORDS=0xa100;
 const materials={1:58,26:70,27:72,28:68,51:34,52:76};

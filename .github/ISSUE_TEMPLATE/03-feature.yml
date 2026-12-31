@@ -1,0 +1,37 @@
+# SPDX-FileCopyrightText: 2026 Maarten Borms
+# SPDX-License-Identifier: GPL-3.0-only
+
+name: Feature request
+description: Propose an improvement and explain how someone could test it.
+title: "[Feature] "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Check the [roadmap](https://github.com/Kingaday/CDI-Online/blob/main/ROADMAP.md) and [existing requests](https://github.com/Kingaday/CDI-Online/issues) first.
+        Discuss larger changes here before starting implementation. Keep private details out of examples.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do?
+      description: Describe who would benefit and what makes it difficult today.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: How should it work?
+      description: Describe the change from the perspective of a player, editor user or gateway operator.
+    validations:
+      required: true
+  - type: textarea
+    id: verification
+    attributes:
+      label: How could we tell it works?
+      description: Suggest a small test with an observable result. Mention any hardware it needs.
+  - type: textarea
+    id: compatibility
+    attributes:
+      label: Compatibility and alternatives
+      description: Note any effect on the original disc, existing setups, saved mazes or league standings. Include workarounds you have tried.

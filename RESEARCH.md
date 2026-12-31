@@ -2,6 +2,8 @@
 
 For installation, use the [setup guide](README.md). These notes distinguish disc behaviour, observed hardware results and choices made for the local server. The [architecture guide](pi/ARCHITECTURE.md) describes the current implementation.
 
+The [project licence](LICENSE) covers the original research tools and written analysis. Original disc content remains subject to its own rights. See the [third-party notices](NOTICE.md) before redistributing any extracts or game data.
+
 The disc runs its own 68000 network stack in `cdi_app`. The [Pi gateway](pi/ARCHITECTURE.md) works with the original software using the Aberdeen SLIP profile. On the first logged successful call, the CD-i sent a TCP packet to `194.130.212.34:110`, the legacy POP3 server. The Pi answered locally and the player went on to request web pages.
 
 The executable contains a conditional mail check, DNS setup, a timed ICMP echo request and several hang-up paths. The original disconnect remains unexplained. A missed ping alone has not been shown to trigger it. The Issue 01 footage and Issue 02 hardware tests are separate evidence.
@@ -26,7 +28,7 @@ Record the player message, time from CONNECT and which modem dropped carrier fir
 |---|---|
 | No IP traffic | Check for `Dial-in prompts complete, switching to SLIP`, the player address and carrier state. |
 | Unexpected source IP | The bridge accepts IPv4 packets from `10.77.0.2` only. Check the banner and player settings. |
-| UDP to port 53 | Compare the DNS journal entry with the [local address tables](pi/ARCHITECTURE.md#why-old-server-addresses-still-work). |
+| UDP to port 53 | Match the DNS category (local, direct, reader or unknown) to the [local address tables](pi/ARCHITECTURE.md#why-old-server-addresses-still-work). |
 | TCP to port 110 | Look for `POP3 connection`. With an empty mail host the Pi simulates an empty mailbox. |
 | ICMP echo to `194.130.212.34` | The Pi redirects this echo request locally. Check the reply and compare its timing with any disconnect. |
 | TCP to port 80 | Look for `HTTP GET received` and the subsequent route. A built-in address can bypass DNS. |
@@ -97,7 +99,7 @@ These offsets are module offsets in the hash-checked `cdi_app`. The clickable li
 | HTTP request target | The initial target copy retains up to 511 bytes plus a NUL. | At `0xF104–0xF126` the target and hostname are copied separately with size 0x200. The helper at `0x13F86` copies at most size minus one and terminates the result. The callback at `0xF0CA` passes the target to the request builder. See also the separate path and host arguments at `0x43572–0x4357E`. |
 | HTML hyperlink | A quoted `href` holds up to 158 bytes. | The attribute name table at `0x5B5EC` includes the `href` pointer at `0x5B5F4`. The parser clears its counter at `0x187E8`, copies bytes at `0x18868` and loops while the count is below `0x9E` at `0x188BA–0x188C2`. Storage uses 160-byte slots. |
 
-On Issue 02 hardware the clickable URL test from commit `ff4c7e0` passed at 158 characters and truncated at 159. The Pi received 142 path bytes on truncated requests, matching the 158-byte limit after subtracting the 16-character `http://10.77.0.1` prefix. This test used ASCII. The 100-character Goto editor and 511-byte HTTP target copy are separate limits.
+On Issue 02 hardware the clickable URL test from commit [`d40381c`](https://github.com/Kingaday/CDI-Online/commit/d40381c1f68b320cbc9aeba8c7d7da725ba2775b) passed at 158 characters and truncated at 159. The Pi received 142 path bytes on truncated requests, matching the 158-byte limit after subtracting the 16-character `http://10.77.0.1` prefix. This test used ASCII. The 100-character Goto editor and 511-byte HTTP target copy are separate limits.
 
 ### How the gateway uses these findings
 
@@ -739,3 +741,8 @@ collision samples at x and y 5 through 250 inclusive. They also verify
 conditional switch numbers, object edits, a custom passage, invalid input and
 Python decoding of a generated binary. Route tests also cover shuttles, diagonals, multiple enemies, shared crossings, conflicting turns and blocked segments. The outer collision band varies on
 the disc and is deliberately excluded from the interior comparison.
+
+<!--
+SPDX-FileCopyrightText: 2026 Maarten Borms
+SPDX-License-Identifier: GPL-3.0-only
+-->

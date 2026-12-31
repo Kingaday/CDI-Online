@@ -1,0 +1,65 @@
+# SPDX-FileCopyrightText: 2026 Maarten Borms
+# SPDX-License-Identifier: GPL-3.0-only
+
+name: Bug report
+description: Report a problem with the gateway, CD-i services, league or editor.
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Search [existing issues](https://github.com/Kingaday/CDI-Online/issues) first.
+        **Could this expose an account, device or private data?** Stop here and [report it privately](https://github.com/Kingaday/CDI-Online/blob/main/SECURITY.md).
+  - type: dropdown
+    id: component
+    attributes:
+      label: Where did the problem occur?
+      options:
+        - Installation or upgrade
+        - Modem, login or SLIP
+        - Web browsing or FrogFind
+        - Email
+        - Usenet
+        - RAM RAID league or maze download
+        - Maze editor
+        - Browser playtest
+        - Other or unsure
+    validations:
+      required: true
+  - type: input
+    id: revision
+    attributes:
+      label: Project revision
+      description: Enter the release tag, short commit ID or approximate download date.
+    validations:
+      required: true
+  - type: textarea
+    id: setup
+    attributes:
+      label: Test environment
+      description: Include relevant player, disc, modem, Pi and OS details. For browser problems, include the browser and OS.
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we reproduce this?
+      description: Start with the last step that worked. For a maze problem, include the slot, face movement and patrol settings.
+      placeholder: |
+        1. Open the maze editor and select Victory Lane.
+        2. Start Playtest.
+        3. Switch to schematic graphics.
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: What did you expect and what happened instead?
+      description: Include the exact on-screen message if you can share it safely. Does it happen every time?
+    validations:
+      required: true
+  - type: textarea
+    id: events
+    attributes:
+      label: Relevant journal events
+      description: Paste only a few sanitised lines. Remove hostnames, addresses, identifiers and private URLs. Never include credentials, mail, configurations or raw captures.
+      render: text

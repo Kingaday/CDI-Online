@@ -1,9 +1,13 @@
+# SPDX-FileCopyrightText: 2026 Maarten Borms
+# SPDX-License-Identifier: GPL-3.0-only
+
 """One modem call. Run as the owner of the prepared cdi0 TUN device."""
 import fcntl
 import os
 import secrets
 import select
 import struct
+import sys
 import time
 from pathlib import Path
 
@@ -12,6 +16,12 @@ start = time.monotonic()
 
 def event(*parts):
     print(f'[+{time.monotonic()-start:7.2f}s]', *parts, flush=True)
+
+
+class PrivateRequestErrors:
+    """Replace socketserver's client address and traceback with a safe diagnostic."""
+    def handle_error(self, request, client_address):
+        event(self.RequestHandlerClass.__name__, 'request failed', type(sys.exception()).__name__)
 
 
 END = b'\xc0'
@@ -194,19 +204,19 @@ def bridge(port, tun, carrier, owner_name=None):
         if len(ip) < 20 or ip[0] >> 4 != 4 or int.from_bytes(ip[2:4], 'big') != len(ip):
             continue
         if ip[12:16] != bytes([10,77,0,2]):
-            event('Unexpected CD-i source IP', '.'.join(map(str, ip[12:16])))
+            event('Unexpected CD-i source IP')
             continue
         if first or waiting_for_map:
             proto = {1:'ICMP',6:'TCP',17:'UDP'}.get(ip[9],str(ip[9]))
             offset = (ip[0] & 15)*4
-            dest = '.'.join(map(str,ip[16:20]))
-            if ip[9] in (6,17) and len(ip) >= offset+4:
-                dest += ':' + str(int.from_bytes(ip[offset+2:offset+4], 'big'))
+            dest_port = None
+            if ip[9] in (6,17) and offset >= 20 and len(ip) >= offset+4:
+                dest_port = int.from_bytes(ip[offset+2:offset+4], 'big')
             if first:
-                event('First inbound SLIP IPv4 packet', proto, dest)
+                event('First inbound SLIP IPv4 packet', proto, dest_port or '')
                 first = False
-            if (waiting_for_map and proto == 'UDP' and dest == '194.130.212.35:6666'
-                    and offset >= 20 and len(ip) >= offset+14):
+            if (waiting_for_map and proto == 'UDP' and dest_port == 6666
+                    and ip[16:20] == bytes([194,130,212,35]) and len(ip) >= offset+14):
                 # Only the six header bytes, never the trailing subscriber name.
                 event('RAM RAID UDP request header', ip[offset+8:offset+14].hex())
                 waiting_for_map = False

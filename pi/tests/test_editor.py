@@ -1,5 +1,8 @@
+# SPDX-FileCopyrightText: 2026 Maarten Borms
+# SPDX-License-Identifier: GPL-3.0-only
+
 """Check the editor API using a temporary league without opening network ports."""
-from io import BytesIO
+from io import BytesIO, StringIO
 import json
 import re
 from pathlib import Path
@@ -16,11 +19,6 @@ from tests.test_ramraid import decode_map
 from tests.test_scoring import result
 
 
-class Request(editor_server.Handler):
-    def log_message(self, *args):
-        pass
-
-
 class EditorAPI:
     def api(self, method, path, body=b'', revision='', host='127.0.0.1:8765',
             origin='http://127.0.0.1:8765', client='127.0.0.1', auth='',
@@ -33,12 +31,25 @@ class EditorAPI:
         server = SimpleNamespace(server_address=(str(addr.ip),8765), library=self.lib,
                                  network=addr.network, auth=None if addr.ip.is_loopback else
                                  editor_server.authorization(b'test'))
-        Request(sock, (client,1), server)
+        editor_server.Handler(sock, (client,1), server)
         headers, content = out.getvalue().split(b'\r\n\r\n',1)
         return int(headers.split()[1]), content
 
 
 class EditorTests(EditorAPI, unittest.TestCase):
+    def test_request_log_privacy(self):
+        self.lib = SimpleNamespace(create=lambda query, raw: {})
+        path = '/slots?title=PrivateMaze&owner=ra023'
+        with patch('sys.stderr', new_callable=StringIO) as errors, patch('sys.stdout', new_callable=StringIO) as log:
+            self.assertEqual(self.api('POST', path, bytes(51200))[0], 200)
+            self.assertEqual(log.getvalue(), '')
+            self.assertEqual(self.api('POST', path, auth='Basic secret')[0], 400)
+            self.assertEqual(self.api('UNKNOWN', path)[0], 501)
+        self.assertEqual(errors.getvalue(), '')
+        self.assertIn('Editor HTTP error 400', log.getvalue())
+        for private in ('PrivateMaze', 'ra023', 'secret', '127.0.0.1', '/slots', 'UNKNOWN'):
+            self.assertNotIn(private, log.getvalue())
+
     def test_preview_audio(self):
         with tempfile.TemporaryDirectory() as tmp:
             self.lib = SimpleNamespace(source=Path(tmp))
@@ -48,6 +59,18 @@ class EditorTests(EditorAPI, unittest.TestCase):
                 self.assertEqual(self.api('GET', '/audio/'+name), (200, b'test'))
             for name in ('../graphics.json', 'track7.mp3', 'level02.cai'):
                 self.assertNotEqual(self.api('GET', '/audio/'+name)[0], 200)
+
+    def test_licence_and_notices(self):
+        self.lib = SimpleNamespace()
+        html = editor_server.maps.build({})
+        for name in ('LICENSE', 'NOTICE.md'):
+            self.assertIn(f'href="/{name}"', html)
+            document = Path(name).read_bytes()
+            self.assertEqual(self.api('GET', '/' + name), (200, document))
+            # The Pi installer folder also works on its own.
+            if Path('../RESEARCH.md').is_file():
+                self.assertEqual(document, (Path('..') / name).read_bytes())
+        self.assertEqual(self.api('GET', '/example.toml')[0], 404)
 
     def test_graphics(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -63,7 +86,7 @@ class EditorTests(EditorAPI, unittest.TestCase):
         for method in ('GET','POST','PUT','DELETE'):
             self.assertEqual(self.api(method,'/',**lan)[0],401)
         self.assertEqual(self.api('GET','/',auth='Basic wrong',**lan)[0],401)
-        for path in ('/graphics', '/audio/track1.mp3', '/audio/effects.json'):
+        for path in ('/LICENSE', '/NOTICE.md', '/graphics', '/audio/track1.mp3', '/audio/effects.json'):
             self.assertEqual(self.api('GET',path,**lan)[0],401)
         lan['auth'] = 'Basic ZWRpdG9yOnRlc3Q='
         self.assertEqual(self.api('GET','/',**lan),(200,b'editor'))

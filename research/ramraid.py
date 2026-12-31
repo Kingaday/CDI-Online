@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Maarten Borms
+# SPDX-License-Identifier: GPL-3.0-only
+
 """Inspect RAM RAID on Issue 02 without extracting files or contacting a server."""
 from hashlib import sha256
 from ipaddress import IPv4Address

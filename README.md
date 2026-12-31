@@ -44,7 +44,9 @@ The examples use **`piuser@10.0.9.126`**. Replace `piuser` and `10.0.9.126` with
 
 ## 3. Prepare the files on your computer
 
-On the [project page](https://github.com/Kingaday/CDI-Online), choose **Code → Download ZIP** and unpack it, or use your existing checkout. Open a terminal in the folder containing this README, `pi/` and `research/`.
+For a published version, open [Releases](https://github.com/Kingaday/CDI-Online/releases) and download **Source code (zip)**. For the latest development version, choose **Code → Download ZIP** on the [project page](https://github.com/Kingaday/CDI-Online).
+
+Unpack the ZIP or use your existing checkout. Open a terminal in the folder containing this README, `pi/` and `research/`. Follow the instructions included with that version.
 
 **For web, news and email only**, skip to [step 4](#4-copy-and-install). You can add RAM RAID later.
 

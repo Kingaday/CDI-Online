@@ -4,6 +4,10 @@ This log summarises changes that affect users and contributors. See the [roadmap
 
 ## Unreleased
 
+<!-- Add changes for the next release here. -->
+
+## 0.1.0 — First public release
+
 ### Gateway and online services
 
 - Connect a Philips CD-i running CD-Online Issue 02 to a Raspberry Pi over an isolated modem link using SLIP.

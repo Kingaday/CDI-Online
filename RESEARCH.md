@@ -226,6 +226,14 @@ its value on transfer. This is a reconstruction choice. The 450 completed the Vi
 rehearsal and then a real ranked transfer. The rehearsal was retired after
 that test. The standalone launch was retired. Standard extraction now compiles Victory Lane as a 110-power league maze initially owned by MAINFRAME. See the [reset procedure](pi/README.md#victory-lane).
 
+**Reading a ranked result.** The CD-i displays **Register Victory** after the capture. Following the report link sends the run to the Pi. The example below shows a rating of 160 against a target of 110. The Pi awards the maze’s value of 110. The rank change depends on the other players in this particular league.
+
+| The disc offers to register or replay | The Pi confirms the transfer |
+|---|---|
+| ![Positive User Access Acquired with Register Victory and Replay Level buttons](screenshots/guide/raid-register.webp) | ![Maze conquered result showing a rating of 160, target of 110 and league gain of 110](screenshots/guide/raid-result.webp) |
+
+See the [complete Victory Lane sequence](pi/README.md#victory-lane) for the report link and the new owner’s profile.
+
 ### What the 36-character result contains
 
 The CD-i 450 submitted a 36-character query to `/cgi-bin/gamend.pl` and
@@ -411,6 +419,12 @@ and shooting it ended the game. Selecting upload returned to the browser.
 Following the report link at 12:14:23 produced `RAM RAID report /cgi-bin/gamend.pl query length 36 rating found` and HTTP 200.
 The player saw 160 on the report page. The journal omits the rating
 and raw query. This standalone test did not create a league entry.
+
+**Capture on the player.** These two frames from a later Victory Lane run show the original face behind the last pickup and the changed portrait after capture. The power display rises from 150 to 160 as the player collects the last smiley. The frames show the visual change, while the timing below comes from the game code.
+
+| Before the final pickup | After the face changes |
+|---|---|
+| ![Stationary face beyond the last smiley in Victory Lane with 150 power](screenshots/guide/raid-face.webp) | ![Changed portrait after capture with 160 power on the HUD](screenshots/guide/raid-capture.webp) |
 
 ### Face contact and capture in the browser
 

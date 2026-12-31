@@ -49,6 +49,14 @@ The computer is used for installation, administration and map editing. It can be
 6. **Answer legacy services.** Linux rewrites selected destination addresses and ports before passing requests to local listeners. It reverses the translation for replies. The first IP packet logged on the successful call went to the old mail server. The first web page can then come entirely from the Pi, apart from the logo.
 7. **Hang up and reset.** With carrier monitoring enabled, the bridge exits when the modem drops carrier. The Pi lowers DTR, a modem control signal, and closes the port. Systemd runs `network cleanup` and normally restarts the service after five seconds. An explicit service stop keeps it stopped. The new process starts with empty caches.
 
+### Match the display to the journal
+
+| Connecting… · modem negotiation | Logging on… · dial-in prompts |
+|---|---|
+| ![Connecting screen with Stop and Retry controls](../screenshots/guide/connecting.webp) | ![Logging on screen after the modems connect](../screenshots/guide/logging-on.webp) |
+
+If the player stays on **Connecting…**, check for `Carrier connected`. If it reaches **Logging on…**, look for the last prompt that received a response. The first inbound IPv4 packet confirms that the player has started sending data over SLIP.
+
 ## Why old server addresses still work
 
 The `network` script applies destination NAT to packets arriving on `cdi0` from `10.77.0.2`. This covers hardcoded IPs even if the CD-i skips DNS.
@@ -164,6 +172,14 @@ The [playtest](README.md#browser-playtest) runs on the computer that opens the e
 1. The authenticated editor page includes the verified AI module and the disc templates. **Playtest** compiles a copy of the current draft. For a moving face it posts the 51,200 bytes to `/patrol/face` and receives only the face route. Automatic turns still avoid enemy paths. The browser simulates enemies from the compiled map. Stationary faces and drafts without a face skip the request.
 2. On first use, the browser requests `/graphics`. A missing graphics bank selects schematic mode. The optional `/audio/effects.json` and `/audio/track0.mp3` through `/audio/track6.mp3` routes serve extracted files. All media stays on the private network.
 3. The browser simulates combat and draws the scene. The challenger portrait appears during capture and replay in this local session. The turn speed preference uses browser storage under `ramraid.turnSpeed`. Closing the playtest discards the run and stops audio.
+
+### Where the game runs
+
+| CD-i · the game downloads files from the Pi | Computer · the browser runs Playtest |
+|---|---|
+| ![RAM-RAID Initiated download with progress bars for the map, enemy movement, other users and user data](../screenshots/guide/raid-download.webp) | ![Silicon Valley playtest window over the maze editor with keyboard and sound controls](../screenshots/guide/playtest-window.webp) |
+
+The progress bars on the left belong to the CD-i network game. Check the UDP fragment counts in the gateway journal for that download. The window on the right belongs to the LAN editor. A browser playtest can run while the modem is idle.
 
 ## How the Pi handles links
 

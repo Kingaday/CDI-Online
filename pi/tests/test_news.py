@@ -4,7 +4,9 @@
 from contextlib import nullcontext, redirect_stdout
 import tomllib
 import io
+import ssl
 import unittest
+from unittest.mock import MagicMock, patch
 
 import news
 
@@ -17,6 +19,23 @@ def settings(**overrides):
 
 
 class ReaderTests(unittest.TestCase):
+    def test_news_requires_tls_1_2_before_handshake(self):
+        host = 'news.example.org'
+        with patch('news.ssl.create_default_context') as create_context, \
+                patch('news.socket.create_connection') as connect:
+            context = create_context.return_value
+            tcp = connect.return_value.__enter__.return_value
+
+            def handshake(sock, *, server_hostname):
+                self.assertEqual(context.minimum_version, ssl.TLSVersion.TLSv1_2)
+                self.assertIs(sock, tcp)
+                self.assertEqual(server_hostname, host)
+                return MagicMock()
+
+            context.wrap_socket.side_effect = handshake
+            with news.connect_news(host):
+                context.wrap_socket.assert_called_once()
+
     def test_example_is_read_only(self):
         self.assertEqual(settings().post_as, '')
         self.assertNotIn(b'href="post:', news.picker('/news.htm', settings()))

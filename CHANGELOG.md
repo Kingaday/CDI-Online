@@ -4,7 +4,10 @@ This log summarises changes that affect users and contributors. See the [roadmap
 
 ## Unreleased
 
-<!-- Add changes for the next release here. -->
+### Security
+
+- Require TLS 1.2 or newer for upstream Usenet connections, with certificate and hostname verification.
+- Serve the editor's licence and notices from fixed file paths so request text never becomes a document filename.
 
 ## 0.1.0 — First public release
 

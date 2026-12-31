@@ -70,7 +70,15 @@ class EditorTests(EditorAPI, unittest.TestCase):
             # The Pi installer folder also works on its own.
             if Path('../RESEARCH.md').is_file():
                 self.assertEqual(document, (Path('..') / name).read_bytes())
-        self.assertEqual(self.api('GET', '/example.toml')[0], 404)
+
+    def test_document_routes_reject_other_paths_without_reading_files(self):
+        self.lib = SimpleNamespace()
+        with patch.object(Path, 'read_bytes') as read:
+            for path in ('/example.toml', '/LICENSE.bak', '/NOTICE.md?download',
+                         '/../LICENSE', '/%2e%2e/NOTICE.md', '/LICENSE/../example.toml'):
+                with self.subTest(path=path):
+                    self.assertEqual(self.api('GET', path)[0], 404)
+            read.assert_not_called()
 
     def test_graphics(self):
         with tempfile.TemporaryDirectory() as tmp:
